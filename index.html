@@ -442,7 +442,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
   </div>
   <div class="tabs">
     <button class="tab active" onclick="switchTab('leads')" id="tab-leads">📋 Leads</button>
-    <button class="tab" onclick="switchTab('updates')" id="tab-updates">💬 Updates</button>
+    <button class="tab hidden" onclick="switchTab('updates')" id="tab-updates">💬 Updates</button>
     <button class="tab" onclick="switchTab('won')" id="tab-won">✅ Converted</button>
     <button class="tab hidden" onclick="switchTab('lost')" id="tab-lost">❌ Lost</button>
     <button class="tab" onclick="switchTab('costing')" id="tab-costing">🪵 Costing</button>
@@ -459,7 +459,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
 
     <div class="collapsible-section">
       <div class="sec-header" onclick="toggleSection('stats')">
-        <span class="sec-title">📊 Pipeline Stats</span>
+        <span class="sec-title">📊 This month</span>
         <span class="sec-chevron" id="chev-stats">▾</span>
       </div>
       <div class="sec-body" id="secbody-stats">
@@ -468,19 +468,15 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
       </div>
     </div>
 
-    <div class="collapsible-section">
-      <div class="sec-header" onclick="toggleSection('focus')">
-        <span class="sec-title">🎯 Today's Focus</span>
-        <span class="sec-chevron" id="chev-focus">▾</span>
-      </div>
-      <div class="sec-body" id="secbody-focus">
-        <div id="focusSection" style="margin-top:10px"></div>
-      </div>
-    </div>
+    <div id="r3-deals" style="margin-top:12px"></div>
+    <div id="r3-sources" style="margin-top:6px"></div>
+    <div id="r3-worklist"></div>
+    <div id="r3-activity"></div>
+    <div id="focusSection" class="hidden"></div>
 
     <div class="collapsible-section">
       <div class="sec-header" onclick="toggleSection('leads-view')">
-        <span class="sec-title" id="sec-leads-title">📋 Leads</span>
+        <span class="sec-title" id="sec-leads-title">🔎 All leads</span>
         <span class="sec-chevron" id="chev-leads-view">▾</span>
       </div>
       <div class="sec-body" id="secbody-leads-view">
@@ -510,6 +506,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
         <div><label class="lbl">Source</label><select class="inp" id="add-source"></select></div>
         <div><label class="lbl">Stage</label><select class="inp" id="add-stage"></select></div>
       </div>
+      <div style="margin-bottom:14px"><label class="lbl">Lead owner (who started the conversation)</label><select class="inp" id="add-owner"><option value="">Not set</option><option>Avantika</option><option>Aakanksha</option><option>Sneha</option></select></div>
       <div style="margin-bottom:14px"><label class="lbl">Conversation Channel</label><div class="ch-picker" id="add-channels"></div></div>
       <div class="grid-2" style="margin-bottom:10px">
         <div><label class="lbl">Phone 1</label><input class="inp" id="add-phone-num" placeholder="+91 98765 43210"/></div>
@@ -536,6 +533,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
       <div id="detail-badges" style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"></div>
     </div>
     <div class="grid-3" style="margin-bottom:14px" id="detail-meta"></div>
+    <div class="card" id="r3-owner-card"></div>
     <!-- Progress updates (23 Nov 2026) -->
     <div class="card" id="updates-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;flex-wrap:wrap">
@@ -1414,7 +1412,7 @@ function renderAll(){
   const lostTab=$("tab-lost");
   if(lostTab)lostTab.textContent=`❌ Lost${lostCount?" ("+lostCount+")":""}`;
   const _ac=leads.filter(l=>!["Won","Lost"].includes(resolveStage(l))).length;
-  const _st=$("sec-leads-title");if(_st)_st.textContent="📋 Leads"+(_ac?" ("+_ac+")":"");
+  const _st=$("sec-leads-title");if(_st)_st.textContent="🔎 All leads"+(_ac?" ("+_ac+" open)":"");
 }
 
 function renderMonthlySummary(){
@@ -5322,6 +5320,462 @@ setInterval(()=>{ if(currentRole) pullFromSheets(true); },2*60*1000);
   <div id="debug-log" style="padding:8px 12px;line-height:1.6"></div>
 </div>
 
+<script>
+// ════════════════════════════════════════════════════════════════
+// RELEASE 3 (28 Nov 2026)
+//  Leads: deals table + contact lists by source + recent activity; lead owner.
+//  Costing: Studio Revee method (wood + hours x salary rates + materials,
+//    overhead absorbed at a monthly revenue baseline), prices at 35/40/45/50%,
+//    costing queue from leads, costing database.
+//  Analytics: bookings, conversions by owner (pie), by source, pipeline, close time.
+//  Needs backend v8.2 (columns AB Lead Owner, AC Extra JSON).
+// ════════════════════════════════════════════════════════════════
+const R3_TEAM=["Avantika","Aakanksha","Sneha"];
+const OWNER_COL={Avantika:"#8A5A36",Aakanksha:"#5F3DC4",Sneha:"#087F5B","Not set":"#CBD5E1"};
+const SRC_GROUPS=[
+  {key:"dd",  name:"DD Hyderabad",  sub:"Design Democracy, HITEX, 18-20 Sep 2026", sources:["AD HydAD"], from:"2026-09-18"},
+  {key:"adm", name:"AD Mumbai",     sub:"AD Design Show, JWCC, Nov 2026", sources:["AD Mumbai"], from:"2026-11-01"},
+  {key:"web", name:"Website and inbound", sub:"Website, Google, Instagram, email", sources:["PM - Website","Google Search","Instagram","Website order","Email"]},
+  {key:"rel", name:"Studios, referrals and repeat", sub:"Existing studios, clients, B2B, referrals", sources:null}
+];
+function srcGroup(l){ const s=l.source||""; return SRC_GROUPS.find(g=>g.sources&&g.sources.includes(s))||SRC_GROUPS[3]; }
+const isOpen=l=>!["Won","Lost"].includes(resolveStage(l));
+const isDeal=l=>isOpen(l)&&resolveStage(l)!=="Enquiry";
+function leadExtra(l){ let e=l.extra; if(typeof e==="string"){ try{ e=JSON.parse(e||"{}"); }catch(x){ e={}; } } if(!e||typeof e!=="object") e={}; l.extra=e; return e; }
+const CONTACT_ST=[["","Not contacted"],["messaged","Messaged"],["replied","Replied"],["no","Not interested"]];
+function contactStatus(l){ const e=leadExtra(l); if(e.contact) return e.contact; return /AiSensy:/.test(l.notes||"")?"messaged":""; }
+const rs=n=>"₹"+Math.round(Number(n)||0).toLocaleString("en-IN");
+const dShort=s=>s?new Date(String(s).slice(0,10)+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"}):"";
+let r3Owner="", r3List="", r3ListFilter="", r3Search="";
+
+// ── LEADS PAGE ───────────────────────────────────────────────────
+renderStats=function(){
+  const el=$("statsGrid"); if(!el)return;
+  const today=todayStr();
+  const now=ymNow(), cur=allBookings(leads).filter(b=>b.date.slice(0,7)===now).reduce((a,b)=>a+b.value,0);
+  const t=new Date(), dim=new Date(t.getFullYear(),t.getMonth()+1,0).getDate(), onTrack=MONTHLY_TARGET*t.getDate()/dim;
+  const deals=leads.filter(isDeal), dv=deals.reduce((a,l)=>a+(Number(l.value)||0),0);
+  const noVal=deals.filter(l=>["Proforma Shared","Proforma Discussion","Costing"].includes(resolveStage(l))&&!Number(l.value)).length;
+  const due=deals.filter(l=>l.followUpDate&&l.followUpDate<=today).length;
+  el.style.gridTemplateColumns="repeat(auto-fit,minmax(180px,1fr))";
+  el.innerHTML=[
+    {l:"Booked this month",v:fmtLakh(cur),c:cur>=onTrack?"#2F9E44":"#C92A2A",s:`of ${fmtLakh(MONTHLY_TARGET)} · on track ${fmtLakh(onTrack)}`},
+    {l:"Deals in play",v:`${deals.length} · ${fmtLakh(dv)}`,c:"#1C7ED6",s:noVal?`${noVal} proforma${noVal>1?"s":""} with no value`:"all proformas have a value"},
+    {l:"Due today or late",v:due,c:due?"#C92A2A":"#2F9E44",s:"next steps on deals"},
+  ].map(s=>`<div class="stat-card"><div class="stat-val" style="color:${s.c};font-size:20px">${s.v}</div><div class="stat-lbl">${s.l}</div><div style="font-size:10px;color:#94A3B8;margin-top:2px">${s.s}</div></div>`).join("");
+};
+renderMonthlySummary=function(){ const el=$("monthly-summary"); if(el) el.innerHTML=""; };
+renderDesignerPanel=function(){ const el=$("designerPanel"); if(el) el.className="hidden"; };
+
+renderFocus=function(){ renderDeals(); renderSourceCards(); renderWorkList(); renderActivity(); };
+
+function ownerChip(o){ if(!o) return `<span style="font-size:11px;color:#C92A2A">set owner</span>`; const c=OWNER_COL[o]||"#868E96"; return `<span style="display:inline-flex;align-items:center;gap:5px;font-size:12px"><i style="width:8px;height:8px;border-radius:50%;background:${c};display:inline-block"></i>${esc(o)}</span>`; }
+function stagePill(st){ const [bg,col]=STAGE_COL[st]||["#F1F5F9","#64748B"]; return `<span style="background:${bg};color:${col};border-radius:6px;padding:2px 7px;font-size:11px;font-weight:700;white-space:nowrap">${esc(st)}</span>`; }
+
+function renderDeals(){
+  const el=$("r3-deals"); if(!el)return;
+  const today=todayStr();
+  let deals=leads.filter(isDeal);
+  const counts={}; deals.forEach(l=>{const o=l.owner||"";counts[o]=(counts[o]||0)+1;});
+  if(r3Owner==="__none") deals=deals.filter(l=>!l.owner); else if(r3Owner) deals=deals.filter(l=>l.owner===r3Owner);
+  if(r3Search){ const q=r3Search.toLowerCase(); deals=deals.filter(l=>(l.name+" "+(l.source||"")+" "+(l.nextStep||"")).toLowerCase().includes(q)); }
+  deals.sort((a,b)=>{ const da=a.followUpDate||"9999", db=b.followUpDate||"9999"; return da<db?-1:da>db?1:(Number(b.value)||0)-(Number(a.value)||0); });
+  const chip=(v,label,n)=>`<button onclick="r3Owner='${v}';renderDeals()" style="border:1.5px solid ${r3Owner===v?"#1A1A2E":"#E2E8F0"};background:${r3Owner===v?"#1A1A2E":"#fff"};color:${r3Owner===v?"#fff":"#475569"};border-radius:16px;padding:4px 11px;font-size:12px;font-weight:600">${label}${n!==undefined?` <span style="opacity:.7">${n}</span>`:""}</button>`;
+  const rows=deals.map(l=>{
+    const st=resolveStage(l), late=l.followUpDate&&l.followUpDate<today, isToday=l.followUpDate===today;
+    const needVal=["Proforma Shared","Proforma Discussion","Costing"].includes(st)&&!Number(l.value);
+    const step=String(l.nextStep||"").trim();
+    const days=late?Math.round((new Date(today)-new Date(l.followUpDate))/864e5):0;
+    const e=leadExtra(l), cst=e.costing&&e.costing.status&&e.costing.status!=="done";
+    return `<tr onclick="openDetail(${l.id})" style="cursor:pointer;border-top:1px solid #F1F5F9">
+      <td style="padding:9px 8px"><div style="font-weight:700;font-size:13px">${esc(l.name)}</div><div style="font-size:11px;color:#94A3B8">${esc(srcGroup(l).name)}${l.source&&srcGroup(l).key==="rel"?" · "+esc(l.source):""}</div></td>
+      <td style="padding:9px 8px">${stagePill(st)}${cst?` <span title="Costing requested" style="font-size:11px;background:#FFF4E6;color:#B35C00;border-radius:6px;padding:2px 6px;font-weight:700">costing</span>`:""}</td>
+      <td style="padding:9px 8px;font-size:13px;font-weight:700;${needVal?"color:#C92A2A":"color:#2F9E44"}">${Number(l.value)?rs(l.value):needVal?"add value":"—"}</td>
+      <td style="padding:9px 8px;font-size:12px;${late?"color:#C92A2A;font-weight:700":isToday?"color:#B07A00;font-weight:700":step?"color:#334155":"color:#C92A2A"}">${step?esc(step):"No next step"}<div style="font-size:11px;font-weight:600">${l.followUpDate?(late?days+"d late · ":isToday?"today · ":"")+dShort(l.followUpDate):"add a date"}</div></td>
+      <td style="padding:9px 8px">${ownerChip(l.owner)}</td></tr>`;}).join("");
+  el.innerHTML=`<div class="card" style="padding:14px 16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <div><div style="font-size:15px;font-weight:800">Deals in play <span style="font-size:11px;font-weight:500;color:#94A3B8;margin-left:8px">${meSelectHTML()}</span></div><div style="font-size:12px;color:#64748B">People who replied with a real requirement. Every deal needs a value, a next step with a date, and an owner.</div></div>
+      <input class="inp" style="width:180px;padding:6px 10px;font-size:12px" placeholder="Search deals" value="${esc(r3Search)}" oninput="r3Search=this.value;renderDeals();const i=$('r3-deal-q');" id="r3-deal-q"/>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${chip("","All",leads.filter(isDeal).length)}${R3_TEAM.map(p=>chip(p,p,counts[p]||0)).join("")}${chip("__none","No owner",counts[""]||0)}</div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:620px">
+      <tr style="text-align:left;font-size:11px;color:#94A3B8;text-transform:uppercase;letter-spacing:.05em"><th style="padding:4px 8px;width:30%">Deal</th><th style="padding:4px 8px">Stage</th><th style="padding:4px 8px">Value</th><th style="padding:4px 8px;width:30%">Next step</th><th style="padding:4px 8px">Owner</th></tr>
+      ${rows||`<tr><td colspan="5" style="padding:20px;text-align:center;color:#94A3B8">No deals here</td></tr>`}
+    </table></div></div>`;
+  const q=$("r3-deal-q"); if(q&&r3Search&&document.activeElement!==q){ /* keep */ }
+}
+
+function groupStats(g){
+  const ls=leads.filter(l=>srcGroup(l)===g);
+  const contacts=ls.filter(l=>resolveStage(l)==="Enquiry");
+  const st={"":0,messaged:0,replied:0,no:0}; contacts.forEach(l=>{st[contactStatus(l)]=(st[contactStatus(l)]||0)+1;});
+  const deals=ls.filter(isDeal).length;
+  const wonL=ls.filter(l=>resolveStage(l)==="Won"&&!(g.from&&String(l.closedDate||"").slice(0,10)&&String(l.closedDate).slice(0,10)<g.from));
+  const wonV=wonL.reduce((a,l)=>a+(leadOrders(l).reduce((s,o)=>s+(Number(o.value)||0),0)||Number(l.value)||0),0);
+  const total=contacts.length+deals+wonL.length;
+  return {ls,contacts,st,deals,won:wonL.length,wonV,total};
+}
+function renderSourceCards(){
+  const el=$("r3-sources"); if(!el)return;
+  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:baseline;margin:4px 0 8px"><div style="font-size:15px;font-weight:800">Contact lists, by source</div><div style="font-size:12px;color:#64748B">Open a list to work through it</div></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">${SRC_GROUPS.map(g=>{
+    const s=groupStats(g), T=Math.max(1,s.total);
+    const seg=(n,c)=>n?`<div style="width:${n/T*100}%;background:${c}"></div>`:"";
+    const sel=r3List===g.key;
+    return `<div class="card" style="margin:0;padding:12px 14px;border:${sel?"2px solid #1A1A2E":"1px solid #EEF0F4"}">
+      <div style="font-weight:800;font-size:14px">${esc(g.name)}</div><div style="font-size:11px;color:#94A3B8">${esc(g.sub)}</div>
+      <div style="display:flex;height:8px;border-radius:4px;overflow:hidden;background:#EEF0F4;margin:10px 0 6px">${seg(s.won,"#2F9E44")}${seg(s.deals,"#1C7ED6")}${seg(s.st.replied,"#40C057")}${seg(s.st.messaged,"#9775FA")}${seg(s.st.no,"#ADB5BD")}</div>
+      <div style="font-size:12px;color:#475569">${s.contacts.length} contacts · ${s.st[""]} not contacted · ${s.st.messaged} messaged · ${s.st.replied} replied</div>
+      <div style="font-size:12px;color:#475569">${s.deals} deals in play · <b style="color:#2F9E44">${s.won} won${s.wonV?" · "+fmtLakh(s.wonV):""}</b></div>
+      <button class="${sel?"btn-p":"btn-s"}" style="margin-top:8px;padding:6px 12px;font-size:12px" onclick="r3List=${sel?"''":`'${g.key}'`};r3ListFilter='';renderSourceCards();renderWorkList();${sel?"":"setTimeout(()=>{const w=$('r3-worklist');if(w)w.scrollIntoView({behavior:'smooth',block:'start'});},50)"}">${sel?"Close list":"Work this list"}</button>
+    </div>`;}).join("")}</div>
+  <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:#64748B;margin-top:8px">${[["#2F9E44","Won"],["#1C7ED6","Deal in play"],["#40C057","Replied"],["#9775FA","Messaged"],["#ADB5BD","Not interested"],["#EEF0F4","Not contacted"]].map(([c,t])=>`<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${c};margin-right:4px"></i>${t}</span>`).join("")}</div>`;
+}
+function waLink(p){ const d=String(p||"").replace(/\D/g,""); if(d.length<10)return ""; const n=d.length===10?"91"+d:d; return HTTPS+"wa.me/"+n; }
+function renderWorkList(){
+  const el=$("r3-worklist"); if(!el)return;
+  const g=SRC_GROUPS.find(x=>x.key===r3List); if(!g){ el.innerHTML=""; return; }
+  let cs=leads.filter(l=>srcGroup(l)===g&&resolveStage(l)==="Enquiry");
+  const tot=cs.length;
+  if(r3ListFilter!=="all") cs=cs.filter(l=>contactStatus(l)===(r3ListFilter||""));
+  const f=(v,t)=>`<button onclick="r3ListFilter='${v}';renderWorkList()" class="${r3ListFilter===v?"btn-p":"btn-s"}" style="padding:4px 10px;font-size:12px">${t}</button>`;
+  el.innerHTML=`<div class="card" style="padding:14px 16px;margin-top:12px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div><div style="font-size:15px;font-weight:800">${esc(g.name)}: contacts</div><div style="font-size:12px;color:#64748B">${tot} contacts. Message them, mark what happened, and make a deal when someone replies with a requirement. Making a deal puts you as its owner.</div></div>
+      <button class="btn-s" style="padding:5px 10px;font-size:12px" onclick="r3List='';renderSourceCards();renderWorkList()">Close</button></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${f("","Not contacted")}${f("messaged","Messaged")}${f("replied","Replied")}${f("no","Not interested")}${f("all","All")}</div>
+    <div style="max-height:520px;overflow-y:auto">${cs.length?cs.map(l=>{const wa=waLink(l.phoneNum);const st=contactStatus(l);
+      return `<div style="display:flex;align-items:center;gap:8px;padding:7px 4px;border-top:1px solid #F1F5F9;flex-wrap:wrap">
+        <div style="flex:1;min-width:150px;cursor:pointer" onclick="openDetail(${l.id})"><div style="font-weight:700;font-size:13px">${esc(l.name)}</div><div style="font-size:11px;color:#94A3B8">${esc(l.phoneNum||"no phone")}</div></div>
+        ${wa?`<a href="${wa}" target="_blank" rel="noopener" style="font-size:12px;color:#087F5B;font-weight:700;text-decoration:none">WhatsApp</a>`:""}
+        <select class="inp-sm" style="width:auto" onchange="r3SetContact(${l.id},this.value)">${CONTACT_ST.map(([v,t])=>`<option value="${v}"${v===st?" selected":""}>${t}</option>`).join("")}</select>
+        <button class="btn-s" style="padding:5px 9px;font-size:12px" onclick="r3MakeDeal(${l.id})">Make deal</button></div>`;}).join(""):`<p style="color:#94A3B8;font-size:13px;padding:10px 4px">Nobody in this group.</p>`}</div></div>`;
+}
+function r3SetContact(id,v){ const l=leads.find(x=>String(x.id)===String(id)); if(!l)return; const e=leadExtra(l); e.contact=v; e.contactAt=new Date().toISOString(); e.contactBy=getMe()||""; l.extra=Object.assign({},e); saveLead(l); renderSourceCards(); renderWorkList(); }
+function r3MakeDeal(id){
+  const l=leads.find(x=>String(x.id)===String(id)); if(!l)return;
+  const me=getMe(); if(!me){ alert("Pick your name first (Posting as, on any lead's Updates)."); return; }
+  l.stage="Qualified Lead"; l.status="Qualified Lead"; if(!l.owner) l.owner=me;
+  const e=leadExtra(l); e.contact="replied"; l.extra=Object.assign({},e);
+  if(!l.followUpDate){ const d=new Date(); d.setDate(d.getDate()+1); l.followUpDate=localDate(d); }
+  if(!l.nextStep) l.nextStep="Understand the requirement";
+  addUpdate(l,"stage",`Made a deal from ${srcGroup(l).name} contacts · owner ${l.owner}`);
+  saveLead(l); flushSave(); renderAll(); openDetail(l.id);
+}
+function renderActivity(){
+  const el=$("r3-activity"); if(!el)return;
+  const rows=allUpdates().slice(0,8);
+  el.innerHTML=`<div class="card" style="padding:14px 16px;margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px"><div style="font-size:15px;font-weight:800">Recent activity</div><a href="#" onclick="event.preventDefault();switchTab('updates')" style="font-size:12px;color:#1C7ED6">All activity →</a></div>
+  ${rows.length?rows.map(({u,l})=>updateRowHTML(u,l)).join(""):`<p style="font-size:12px;color:#94A3B8">No updates yet.</p>`}</div>`;
+}
+
+// ── LEAD DETAIL: owner + costing request ─────────────────────────
+const _r3RenderDetail=renderDetail;
+renderDetail=function(){ _r3RenderDetail(); renderOwnerCard(); };
+function renderOwnerCard(){
+  const l=getLead(), el=$("r3-owner-card"); if(!l||!el)return;
+  const e=leadExtra(l), c=e.costing||null;
+  const cBlock=c&&c.status&&c.status!=="done"
+    ?`<div style="background:#FFF4E6;border-radius:8px;padding:8px 10px;font-size:12px;color:#7A4A00">Costing ${c.status==="in progress"?"in progress":"requested"}${c.by?" · needed by "+dShort(c.by):""}${c.requestedBy?" · asked by "+esc(c.requestedBy):""}<div style="margin-top:2px;color:#334155">${esc(c.note||"")}</div>
+       <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3CancelCosting()">Cancel request</button></div>`
+    :`<div id="r3-cost-form" style="display:none;margin-top:6px"><input class="inp" id="r3-cost-note" placeholder="What to cost, e.g. Rhine 10 x 4 ft, CP Teak top, ash legs"/>
+       <div style="display:flex;gap:8px;margin-top:6px;align-items:center"><label class="lbl" style="margin:0">Needed by</label><input class="inp" type="date" id="r3-cost-by" style="width:170px"/><button class="btn-p" style="padding:8px 14px" onclick="r3RequestCosting()">Send to costing</button></div></div>
+       <button class="btn-s" style="padding:6px 12px;font-size:12px" onclick="$('r3-cost-form').style.display='block';this.style.display='none'">Costing needed</button>${c&&c.status==="done"?`<span style="font-size:12px;color:#2F9E44;margin-left:8px">Last costing done ${dShort(c.doneAt)}</span>`:""}`;
+  el.innerHTML=`<div style="display:grid;grid-template-columns:1fr 2fr;gap:14px;align-items:start">
+    <div><label class="lbl">Lead owner</label><select class="inp" onchange="r3SetOwner(this.value)"><option value="">Not set</option>${R3_TEAM.map(p=>`<option${p===l.owner?" selected":""}>${p}</option>`).join("")}</select>
+      <p style="font-size:11px;color:#94A3B8;margin-top:3px">Who started the conversation. Conversions count for them.</p></div>
+    <div><label class="lbl">Costing</label>${cBlock}</div></div>`;
+}
+function r3SetOwner(v){ const l=getLead(); if(!l)return; const was=l.owner||""; l.owner=v; if(v!==was) addUpdate(l,"stage",`Owner: ${v||"not set"}`); saveLead(l); flushSave(); renderLeadUpdates(); }
+function r3RequestCosting(){
+  const l=getLead(); if(!l)return; const note=$("r3-cost-note").value.trim(); if(!note){ alert("Say what needs costing."); return; }
+  const e=leadExtra(l); e.costing={status:"requested",note,by:$("r3-cost-by").value||"",requestedBy:getMe()||"",at:new Date().toISOString()}; l.extra=Object.assign({},e);
+  addUpdate(l,"stage",`Costing requested: ${note}${e.costing.by?" · by "+dShort(e.costing.by):""}`); saveLead(l); flushSave(); renderOwnerCard(); renderLeadUpdates();
+}
+function r3CancelCosting(){ const l=getLead(); if(!l)return; const e=leadExtra(l); delete e.costing; l.extra=Object.assign({},e); saveLead(l); flushSave(); renderOwnerCard(); }
+const _r3DoAddLead=typeof doAddLead==="function"?doAddLead:null;
+if(_r3DoAddLead) doAddLead=function(){ const o=($("add-owner")||{}).value||""; const before=new Set(leads.map(l=>String(l.id))); _r3DoAddLead.apply(this,arguments); const nl=leads.find(l=>!before.has(String(l.id))); if(nl&&o){ nl.owner=o; saveLead(nl); flushSave(); } };
+
+// ── COSTING (Studio Revee method) ────────────────────────────────
+const R3_RATES_ID="R3RATES";
+const R3_DEFAULT_RATES={
+  woods:{"CP Teak":{rate:5800,waste:20},"White Oak":{rate:4300,waste:40},"Rosewood (sheesham)":{rate:2700,waste:20},"White Ash":{rate:2200,waste:25},"Agar":{rate:2310,waste:25},"Sal":{rate:2600,waste:10},"Eucalyptus":{rate:0,waste:25}},
+  roles:{"Carpenter":106,"Helper":76},
+  pool:1303471, baseline:2500000, margins:[35,40,45,50],
+  asOf:"Nov 2026: labour from the Sep 2026 salary sheet incl. OT; overhead pool = office and management salaries + FY25-26 other expenses (ex-freight) + depreciation, per month"
+};
+const R3_STEPS=[["Material selection and cutting","Carpenter"],["Planing and joinery","Carpenter"],["Carpentry and assembly","Carpenter"],["Lathe / turning","Carpenter"],["Carving","Carpenter"],["Fitting hardware","Carpenter"],["Upholstery","Carpenter"],["Sanding","Helper"],["Oiling / polishing","Helper"],["Packing","Helper"]];
+const R3_MATERIALS=[["Metal plate",900],["T-fitment",300],["Oil, sandpaper, screws, glue",2500],["Rubio polish (ml)",15],["D-nuts",25],["Castor wheels (set of 4)",1000],["Packing",1200],["Laser etching",1750]];
+let r3Rates=null, r3Pulled=false;
+function r3GetRates(){ if(r3Rates) return r3Rates; const r=quotes.find(q=>q.id===R3_RATES_ID); r3Rates=JSON.parse(JSON.stringify(Object.assign({},R3_DEFAULT_RATES,r&&r.rates?r.rates:{}))); return r3Rates; }
+const ovhPct=r=>{ const p=qNum(r.pool), b=qNum(r.baseline); return b>p&&p>0?p/(b-p):0; };
+function r3Calc(q){
+  const r=q.rates||r3GetRates(), oh=ovhPct(r);
+  const items=(q.items||[]).map(it=>{
+    const parts=(it.parts||[]).map(p=>{ const cft=qNum(p.l)*qNum(p.w)*qNum(p.t)*Math.max(1,qNum(p.q)||1)/MM3_PER_CFT; const w=(r.woods||{})[p.wood]||{}; const waste=p.waste!==undefined&&p.waste!==""?qNum(p.waste):qNum(w.waste); const rate=p.rate!==undefined&&p.rate!==""?qNum(p.rate):qNum(w.rate); return {cft,buy:cft*(1+waste/100),cost:cft*(1+waste/100)*rate,waste,rate}; });
+    const wood=parts.reduce((a,p)=>a+p.cost,0), cft=parts.reduce((a,p)=>a+p.buy,0);
+    const hrs=(it.hours||[]).reduce((a,h)=>a+qNum(h.h),0);
+    const labour=(it.hours||[]).reduce((a,h)=>a+qNum(h.h)*qNum((r.roles||{})[h.role]),0);
+    const materials=(it.materials||[]).reduce((a,m)=>a+qNum(m.qty)*qNum(m.rate),0);
+    const direct=wood+labour+materials, overhead=direct*oh, full=direct+overhead, qty=Math.max(1,qNum(it.qty)||1);
+    const prices=(r.margins||[35,40,45,50]).map(m=>({m,unit:roundUp100(full/(1-m/100))}));
+    const area=qNum(it.lenFt)*qNum(it.widFt);
+    return {parts,wood,cft,hrs,labour,materials,direct,overhead,full,qty,prices,area};
+  });
+  const sum=k=>items.reduce((a,i)=>a+i[k]*i.qty,0);
+  const margins=(r.margins||[35,40,45,50]);
+  return {items,oh,wood:sum("wood"),labour:sum("labour"),materials:sum("materials"),direct:sum("direct"),overhead:sum("overhead"),full:sum("full"),hrs:sum("hrs"),
+    prices:margins.map((m,j)=>({m,total:items.reduce((a,i)=>a+i.prices[j].unit*i.qty,0)}))};
+}
+function r3NewItem(){ return {name:"",qty:1,lenFt:"",widFt:"",parts:[{part:"",wood:"CP Teak",l:"",w:"",t:"",q:1,waste:"",rate:""}],hours:R3_STEPS.slice(0,3).concat([R3_STEPS[7],R3_STEPS[8]]).map(([s,r])=>({step:s,role:r,h:""})),materials:[{item:"Oil, sandpaper, screws, glue",qty:1,rate:2500}]}; }
+function r3NewQuote(leadId){
+  const l=leadId?leads.find(x=>String(x.id)===String(leadId)):null;
+  const q={v:3,kind:"quote",id:"Q"+Date.now(),name:l?(l.name+" - costing"):"",leadId:l?String(l.id):"",leadRef:l?l.name:"",createdAt:todayStr(),costingBy:getMe()||"",notes:l?((leadExtra(l).costing||{}).note||""):"",
+    rates:JSON.parse(JSON.stringify(r3GetRates())),items:[r3NewItem()],quoted:{},savedAt:""};
+  quotes.unshift(q); activeQuote=q.id; qSave();
+  if(l){ const e=leadExtra(l); if(e.costing&&e.costing.status!=="done"){ e.costing.status="in progress"; e.costing.quoteId=q.id; e.costing.by2=getMe()||""; l.extra=Object.assign({},e); saveLead(l); } }
+  switchTab("costing"); renderCosting(); window.scrollTo(0,0);
+}
+function r3SaveQuote(now){
+  const q=getQ(); if(!q||q.v!==3)return; q.savedAt=new Date().toISOString(); qSave();
+  const c=r3Calc(q), p40=(c.prices.find(p=>p.m===40)||c.prices[0]||{}).total||0;
+  const woods=[...new Set((q.items||[]).flatMap(it=>(it.parts||[]).map(p=>p.wood)).filter(Boolean))].join(", ");
+  const sheet={id:q.id,name:q.name||"Untitled costing",leadRef:q.leadRef||"",woodName:woods,woodPrice:"",wastage:"",multiplier:"",
+    totalCft:Math.round(c.items.reduce((a,i)=>a+i.cft*i.qty,0)*1000)/1000,costRef:Math.round(c.full),savedCostRef:p40,notes:q.notes||"",rows:[],createdAt:q.createdAt,grandTotal:p40,costingBy:q.costingBy||"",
+    sheetDataJson:JSON.stringify({v:3,kind:"quote",leadId:q.leadId,rates:q.rates,items:q.items,quoted:q.quoted||{},notes:q.notes||"",costingBy:q.costingBy||"",savedAt:q.savedAt,createdAt:q.createdAt})};
+  clearTimeout(_qSaveT);
+  const go=()=>sPost({action:"saveCosting",sheet}).then(()=>setSS("ok","Costing saved ✓")).catch(()=>setSS("error","Sync error"));
+  if(now) go(); else _qSaveT=setTimeout(go,1200);
+}
+function r3Set(path,val,redraw){
+  const q=getQ(); if(!q)return; let o=q; const ks=path.split("."); for(let i=0;i<ks.length-1;i++){ if(o[ks[i]]===undefined||o[ks[i]]===null) o[ks[i]]={}; o=o[ks[i]]; } o[ks[ks.length-1]]=val;
+  r3SaveQuote(false); r3Summary();
+  if(redraw) setTimeout(()=>{ const a=document.activeElement, p=a&&a.dataset?a.dataset.path:""; renderCosting(); if(p){ const e=document.querySelector(`[data-path="${p}"]`); if(e) e.focus(); } },0);
+}
+function r3Row(i,kind,act,j){ const q=getQ(); if(!q)return; const it=q.items[i];
+  if(act==="add"){ if(kind==="parts") it.parts.push({part:"",wood:(it.parts[it.parts.length-1]||{}).wood||"CP Teak",l:"",w:"",t:"",q:1,waste:"",rate:""}); if(kind==="hours") it.hours.push({step:"",role:"Carpenter",h:""}); if(kind==="materials") it.materials.push({item:"",qty:1,rate:""}); }
+  if(act==="del") it[kind].splice(j,1);
+  r3SaveQuote(false); renderCosting(); }
+function r3Item(act,i){ const q=getQ(); if(!q)return;
+  if(act==="add") q.items.push(r3NewItem());
+  if(act==="del"&&q.items.length>1) q.items.splice(i,1);
+  if(act==="copy"){ const c=JSON.parse(JSON.stringify(q.items[i])); c.name=(c.name||"Item")+" (copy)"; q.items.splice(i+1,0,c); }
+  r3SaveQuote(false); renderCosting(); }
+function r3Copy(id){ const s=quotes.find(x=>x.id===id); if(!s)return; const c=JSON.parse(JSON.stringify(s)); c.id="Q"+Date.now(); c.name=(s.name||"Costing")+" (copy)"; c.createdAt=todayStr(); c.savedAt=""; c.quoted={}; c.leadId=""; c.leadRef=""; c.costingBy=getMe()||""; if(c.v===3) c.rates=JSON.parse(JSON.stringify(r3GetRates())); quotes.unshift(c); activeQuote=c.id; qSave(); if(c.v===3) r3SaveQuote(true); else saveQuote(true); renderCosting(); window.scrollTo(0,0); }
+function r3MarkReady(){
+  const q=getQ(); if(!q)return; r3SaveQuote(true);
+  const l=q.leadId?leads.find(x=>String(x.id)===String(q.leadId)):leads.find(x=>x.name===q.leadRef);
+  if(!l){ alert("Saved. Link it to a lead to send it back."); return; }
+  const c=r3Calc(q), e=leadExtra(l);
+  e.costing=Object.assign({},e.costing||{},{status:"done",doneAt:new Date().toISOString(),quoteId:q.id}); l.extra=Object.assign({},e);
+  addUpdate(l,"stage",`Costing ready: ${q.name||"costing"} · full cost ${rs(c.full)} · ${c.prices.map(p=>p.m+"% "+rs(p.total)).join(" · ")}`);
+  saveLead(l); flushSave(); setSS("ok","Costing sent back to the lead ✓"); renderCosting();
+}
+async function r3PullCostings(force){
+  if(r3Pulled&&!force) return; r3Pulled=true;
+  try{ const j=await sPost({action:"readCosting"}); (j.sheets||[]).forEach(s=>{ if(!(s&&(s.v===2||s.v===3))) return;
+      const clean=Object.assign({},s); delete clean.rows; const i=quotes.findIndex(q=>String(q.id)===String(s.id));
+      if(i<0) quotes.push(clean); else if(String(s.savedAt||"")>=String(quotes[i].savedAt||"")) quotes[i]=Object.assign({},quotes[i],clean); });
+    qSave(); r3Rates=null; renderCosting(); }catch(e){ console.error(e); }
+}
+const _r3RenderCostingV2=renderCosting;
+renderCosting=function(){
+  partitionCostings(); r3PullCostings(false);
+  const q=getQ();
+  if(_costMode==="old"||(q&&q.v!==3)) return _r3RenderCostingV2();
+  const el=$("costing-body"); if(!el)return;
+  if(!q) return r3RenderHome(el);
+  r3RenderEditor(el,q);
+};
+let r3DbQ="", r3DbWood="";
+function r3RenderHome(el){
+  const today=todayStr();
+  const queue=leads.filter(l=>{const c=leadExtra(l).costing; return c&&c.status&&c.status!=="done";}).sort((a,b)=>String(leadExtra(a).costing.by||"9").localeCompare(String(leadExtra(b).costing.by||"9")));
+  const all=quotes.filter(x=>x.kind==="quote").sort((a,b)=>String(b.savedAt||b.createdAt).localeCompare(String(a.savedAt||a.createdAt)));
+  const woods=[...new Set(all.flatMap(x=>(x.items||[]).flatMap(it=>(it.parts||[]).map(p=>p.wood).concat(it.wood?[it.wood]:[]))).filter(Boolean))].sort();
+  const q=r3DbQ.toLowerCase();
+  const list=all.filter(x=>{ const txt=(x.name+" "+(x.leadRef||"")+" "+(x.items||[]).map(it=>it.name).join(" ")+" "+(x.costingBy||"")).toLowerCase(); const w=(x.items||[]).flatMap(it=>(it.parts||[]).map(p=>p.wood).concat(it.wood?[it.wood]:[]));
+    return (!q||txt.includes(q))&&(!r3DbWood||w.includes(r3DbWood)); });
+  const r=r3GetRates();
+  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+      <div><h2 style="margin:0;font-size:18px">Costing</h2><p style="margin:2px 0 0;font-size:12px;color:#64748B">Wood + hours at salary rates + materials, plus overhead at ${Math.round(ovhPct(r)*1000)/10}% of direct cost (₹${(qNum(r.baseline)/1e5).toFixed(0)} L a month baseline). Prices at ${(r.margins||[]).join(" / ")}% margin.</p></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenRates()">Rates</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="costMode('old')">Very old costings</button><button class="btn-p" style="padding:8px 14px;font-size:12px" onclick="r3NewQuote()">+ New costing</button></div></div>
+    <div id="r3-rates"></div>
+    <div class="card" style="padding:14px 16px"><div style="font-size:15px;font-weight:800;margin-bottom:2px">Costing queue <span style="font-size:12px;font-weight:600;color:#94A3B8">${queue.length}</span></div>
+      <div style="font-size:12px;color:#64748B;margin-bottom:8px">Requests from leads (Costing needed, on the lead). Do them in one sitting; "Send back to lead" posts the prices on the lead.</div>
+      ${queue.length?queue.map(l=>{const c=leadExtra(l).costing; const late=c.by&&c.by<today;
+        return `<div style="display:flex;align-items:center;gap:10px;padding:8px 2px;border-top:1px solid #F1F5F9;flex-wrap:wrap">
+          <div style="flex:1;min-width:200px"><div style="font-weight:700;font-size:13px">${esc(l.name)} ${l.owner?`<span style="font-size:11px;color:#94A3B8">· ${esc(l.owner)}</span>`:""}</div><div style="font-size:12px;color:#334155">${esc(c.note||"")}</div>
+            <div style="font-size:11px;color:${late?"#C92A2A":"#94A3B8"}">${c.by?"needed by "+dShort(c.by):"no date"}${c.requestedBy?" · asked by "+esc(c.requestedBy):""}${c.status==="in progress"?" · in progress":""}</div></div>
+          ${c.status==="in progress"&&c.quoteId&&quotes.find(x=>x.id===c.quoteId)?`<button class="btn-s" style="padding:6px 12px;font-size:12px" onclick="qOpen('${c.quoteId}')">Open costing</button>`:`<button class="btn-p" style="padding:6px 12px;font-size:12px" onclick="r3NewQuote(${l.id})">Start costing</button>`}
+        </div>`;}).join(""):`<p style="font-size:13px;color:#94A3B8;margin:4px 0">Nothing waiting. On a lead, press "Costing needed" to add one.</p>`}</div>
+    <div class="card" style="padding:14px 16px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div><div style="font-size:15px;font-weight:800">Costing database <span style="font-size:12px;font-weight:600;color:#94A3B8">${all.length}</span></div><div style="font-size:12px;color:#64748B">Every costing we have made. Search it, open it, or copy one to start a new costing.</div></div>
+      <div style="display:flex;gap:6px"><input class="inp" style="width:190px;padding:6px 10px;font-size:12px" placeholder="Search product, client" value="${esc(r3DbQ)}" oninput="r3DbQ=this.value;r3RenderHome($('costing-body'));const i=document.querySelector('[data-r3db]');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}" data-r3db="1"/>
+      <select class="inp" style="width:150px;padding:6px 10px;font-size:12px" onchange="r3DbWood=this.value;r3RenderHome($('costing-body'))"><option value="">All woods</option>${woods.map(w=>`<option${w===r3DbWood?" selected":""}>${esc(w)}</option>`).join("")}</select></div></div>
+      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:680px;font-size:12px">
+        <tr style="text-align:left;color:#94A3B8;font-size:11px;text-transform:uppercase"><th style="padding:4px 6px">Date</th><th style="padding:4px 6px">Costing</th><th style="padding:4px 6px">Lead</th><th style="padding:4px 6px">Wood</th><th style="padding:4px 6px;text-align:right">Full cost</th><th style="padding:4px 6px;text-align:right">At 40%</th><th style="padding:4px 6px;text-align:right">Quoted</th><th style="padding:4px 6px">Outcome</th><th></th></tr>
+        ${list.map(x=>{ const v3=x.v===3; let full=0,p40=0,area=0;
+          if(v3){ const c=r3Calc(x); full=c.full; p40=(c.prices.find(p=>p.m===40)||{}).total||0; area=c.items.reduce((a,i)=>a+i.area*i.qty,0); } else { const c=calcQuote(x); full=c.cost; p40=roundUp100(c.cost/0.6); }
+          const l=x.leadId?leads.find(y=>String(y.id)===String(x.leadId)):leads.find(y=>y.name===x.leadRef);
+          const st=l?resolveStage(l):""; const qd=(x.quoted&&qNum(x.quoted.price))||0;
+          const w=[...new Set((x.items||[]).flatMap(it=>(it.parts||[]).map(p=>p.wood).concat(it.wood?[it.wood]:[])).filter(Boolean))].join(", ");
+          return `<tr style="border-top:1px solid #F1F5F9;cursor:pointer" onclick="qOpen('${x.id}')">
+            <td style="padding:7px 6px;color:#94A3B8;white-space:nowrap">${dShort(x.createdAt)}</td>
+            <td style="padding:7px 6px"><b>${esc(x.name||"Untitled")}</b>${v3?"":` <span style="font-size:10px;color:#B35C00">old method</span>`}<div style="color:#94A3B8">${(x.items||[]).map(it=>esc(it.name||"item")+(qNum(it.qty)>1?" ×"+qNum(it.qty):"")).join(" · ")}</div></td>
+            <td style="padding:7px 6px">${esc(x.leadRef||"—")}</td><td style="padding:7px 6px">${esc(w)}</td>
+            <td style="padding:7px 6px;text-align:right">${rs(full)}</td><td style="padding:7px 6px;text-align:right;font-weight:700">${rs(p40)}${area?`<div style="color:#94A3B8;font-weight:400">${rs(p40/area)}/sq ft</div>`:""}</td>
+            <td style="padding:7px 6px;text-align:right">${qd?rs(qd):"—"}</td>
+            <td style="padding:7px 6px">${st?stagePill(st):""}</td>
+            <td style="padding:7px 6px" onclick="event.stopPropagation()"><button class="btn-s" style="padding:4px 9px;font-size:11px" onclick="r3Copy('${x.id}')">Copy</button></td></tr>`;}).join("")||`<tr><td colspan="9" style="padding:16px;color:#94A3B8;text-align:center">No costings match</td></tr>`}
+      </table></div></div>`;
+}
+function r3OpenRates(){
+  const el=$("r3-rates"); if(!el)return; if(el.innerHTML){ el.innerHTML=""; return; }
+  const r=r3GetRates();
+  el.innerHTML=`<div class="card"><div style="font-weight:800;margin-bottom:4px">Rates for new costings</div><p style="font-size:12px;color:#64748B;margin:0 0 10px">${esc(r.asOf||"")}. Refresh monthly. Existing costings keep the rates they were made with.</p>
+    <div class="grid-3"><div><label class="lbl">Overhead pool ₹ / month</label><input class="inp" id="r3r-pool" type="number" value="${r.pool}"/></div>
+      <div><label class="lbl">Revenue baseline ₹ / month</label><input class="inp" id="r3r-base" type="number" value="${r.baseline}"/></div>
+      <div><label class="lbl">Margins %</label><input class="inp" id="r3r-m" value="${(r.margins||[]).join(", ")}"/></div></div>
+    <p style="font-size:12px;color:#475569;margin:6px 0 10px">Overhead on direct cost = pool ÷ (baseline − pool) = <b>${Math.round(ovhPct(r)*1000)/10}%</b></p>
+    <label class="lbl">Labour ₹ / hour, by role (salary sheet incl. OT). One per line: Role = rate</label>
+    <textarea class="inp" id="r3r-roles" rows="2">${Object.entries(r.roles).map(([k,v])=>k+" = "+v).join("\n")}</textarea>
+    <label class="lbl" style="margin-top:10px">Wood ₹ / cft (ex-GST) and wastage %. One per line: Wood = rate, wastage</label>
+    <textarea class="inp" id="r3r-woods" rows="7">${Object.entries(r.woods).map(([k,v])=>`${k} = ${v.rate}, ${v.waste}`).join("\n")}</textarea>
+    <button class="btn-p" style="margin-top:10px;padding:8px 16px" onclick="r3SaveRates()">Save rates</button></div>`;
+}
+function r3SaveRates(){
+  const r=r3GetRates();
+  r.pool=qNum($("r3r-pool").value); r.baseline=qNum($("r3r-base").value);
+  r.margins=$("r3r-m").value.split(",").map(qNum).filter(x=>x>0&&x<100);
+  const roles={}; $("r3r-roles").value.split("\n").forEach(s=>{const m=s.split("="); if(m.length===2&&m[0].trim()) roles[m[0].trim()]=qNum(m[1]);}); r.roles=roles;
+  const woods={}; $("r3r-woods").value.split("\n").forEach(s=>{const m=s.split("="); if(m.length===2&&m[0].trim()){ const [a,b]=m[1].split(","); woods[m[0].trim()]={rate:qNum(a),waste:qNum(b)}; }}); r.woods=woods;
+  r.asOf="Updated "+new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})+(getMe()?" by "+getMe():"");
+  let rec=quotes.find(q=>q.id===R3_RATES_ID); if(!rec){ rec={v:3,kind:"rates",id:R3_RATES_ID,name:"Costing rates",items:[],createdAt:todayStr()}; quotes.push(rec); }
+  rec.rates=JSON.parse(JSON.stringify(r)); rec.savedAt=new Date().toISOString(); qSave();
+  sPost({action:"saveCosting",sheet:{id:R3_RATES_ID,name:"Costing rates v3 (do not delete)",leadRef:"",rows:[],createdAt:rec.createdAt,grandTotal:0,sheetDataJson:JSON.stringify({v:3,kind:"rates",rates:rec.rates,savedAt:rec.savedAt,createdAt:rec.createdAt})}}).then(()=>setSS("ok","Rates saved ✓")).catch(()=>setSS("error","Sync error"));
+  $("r3-rates").innerHTML=""; renderCosting();
+}
+function r3Inp(path,val,opts){ opts=opts||{}; return `<input class="inp-sm" data-path="${path}" ${opts.type?`type="${opts.type}"`:""} style="${opts.w?"width:"+opts.w:""}" value="${esc(val===undefined?"":val)}" placeholder="${esc(opts.ph||"")}" oninput="r3Set('${path}',this.${opts.type==="number"?"value":"value"},false)" onchange="r3Set('${path}',this.value,true)" ${opts.list?`list="${opts.list}"`:""}/>`; }
+function r3RenderEditor(el,q){
+  const r=q.rates||r3GetRates(), c=r3Calc(q), woods=Object.keys(r.woods||{}), roles=Object.keys(r.roles||{});
+  el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+      <button class="back-btn" onclick="r3SaveQuote(true);qBack()">← All costings</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:7px 12px;font-size:12px" onclick="r3Copy('${q.id}')">Copy</button><button class="btn-p" style="padding:7px 12px;font-size:12px" onclick="r3MarkReady()">Send back to lead</button></div></div>
+    <datalist id="r3-woods">${woods.map(w=>`<option>${esc(w)}</option>`).join("")}</datalist><datalist id="r3-steps">${R3_STEPS.map(s=>`<option>${esc(s[0])}</option>`).join("")}</datalist><datalist id="r3-mats">${R3_MATERIALS.map(m=>`<option>${esc(m[0])}</option>`).join("")}</datalist>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start" id="r3-ed-grid">
+    <div>
+      <div class="card"><div class="grid-3">
+        <div><label class="lbl">Costing name</label>${r3Inp("name",q.name,{ph:"e.g. Rhine dining 10 x 4 ft"})}</div>
+        <div><label class="lbl">Lead</label><select class="inp-sm" onchange="qLead(this.value);renderCosting()"><option value="">— none —</option>${leads.filter(l=>isOpen(l)||String(l.id)===String(q.leadId)).map(l=>`<option${l.name===q.leadRef?" selected":""}>${esc(l.name)}</option>`).join("")}</select></div>
+        <div><label class="lbl">Costed by</label><select class="inp-sm" onchange="r3Set('costingBy',this.value,false)"><option value=""></option>${UPDATE_PEOPLE.map(p=>`<option${p===q.costingBy?" selected":""}>${p}</option>`).join("")}</select></div></div>
+        <label class="lbl" style="margin-top:10px">Notes</label><textarea class="inp-sm" rows="2" data-path="notes" oninput="r3Set('notes',this.value,false)">${esc(q.notes||"")}</textarea></div>
+      ${(q.items||[]).map((it,i)=>{ const ci=c.items[i]; return `<div class="card">
+        <div style="display:grid;grid-template-columns:2fr 70px 80px 80px auto;gap:8px;align-items:end">
+          <div><label class="lbl">Item ${i+1}</label>${r3Inp(`items.${i}.name`,it.name,{ph:"e.g. Rhine dining table"})}</div>
+          <div><label class="lbl">Qty</label>${r3Inp(`items.${i}.qty`,it.qty,{type:"number"})}</div>
+          <div><label class="lbl">Length ft</label>${r3Inp(`items.${i}.lenFt`,it.lenFt,{type:"number",ph:"for ₹/sq ft"})}</div>
+          <div><label class="lbl">Width ft</label>${r3Inp(`items.${i}.widFt`,it.widFt,{type:"number"})}</div>
+          <div style="display:flex;gap:4px"><button class="btn-s" style="padding:5px 8px;font-size:11px" onclick="r3Item('copy',${i})">Copy</button>${q.items.length>1?`<button class="btn-s" style="padding:5px 8px;font-size:11px;color:#C92A2A" onclick="r3Item('del',${i})">✕</button>`:""}</div></div>
+        <div style="font-size:12px;font-weight:800;margin:12px 0 4px">Wood <span style="font-weight:500;color:#94A3B8">rough sizes in mm; wastage and rate default from Rates</span></div>
+        <div style="display:grid;grid-template-columns:1.6fr 1.2fr 70px 70px 60px 46px 54px 66px 24px;gap:4px;font-size:10px;color:#94A3B8;text-transform:uppercase"><span>Part</span><span>Wood</span><span>L</span><span>W</span><span>T</span><span>Qty</span><span>Waste%</span><span>₹/cft</span><span></span></div>
+        ${it.parts.map((p,j)=>`<div style="display:grid;grid-template-columns:1.6fr 1.2fr 70px 70px 60px 46px 54px 66px 24px;gap:4px;margin-top:4px;align-items:center">
+          ${r3Inp(`items.${i}.parts.${j}.part`,p.part,{ph:"Top"})}${r3Inp(`items.${i}.parts.${j}.wood`,p.wood,{list:"r3-woods"})}${r3Inp(`items.${i}.parts.${j}.l`,p.l,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.w`,p.w,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.t`,p.t,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.q`,p.q,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.waste`,p.waste,{type:"number",ph:String(ci.parts[j].waste)})}${r3Inp(`items.${i}.parts.${j}.rate`,p.rate,{type:"number",ph:String(ci.parts[j].rate)})}
+          <button onclick="r3Row(${i},'parts','del',${j})" style="border:none;background:none;color:#C92A2A;font-size:13px">✕</button></div>
+          <div style="font-size:11px;color:#94A3B8;margin:1px 0 0 2px">${ci.parts[j].cft.toFixed(3)} cft → ${ci.parts[j].buy.toFixed(3)} cft bought · ${rs(ci.parts[j].cost)}</div>`).join("")}
+        <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3Row(${i},'parts','add')">+ Part</button>
+        <div style="font-size:12px;font-weight:800;margin:12px 0 4px">Hours of work <span style="font-weight:500;color:#94A3B8">per piece</span></div>
+        ${it.hours.map((h,j)=>`<div style="display:grid;grid-template-columns:2fr 1fr 70px 80px 24px;gap:4px;margin-top:4px;align-items:center">${r3Inp(`items.${i}.hours.${j}.step`,h.step,{list:"r3-steps"})}
+          <select class="inp-sm" onchange="r3Set('items.${i}.hours.${j}.role',this.value,true)">${roles.map(x=>`<option${x===h.role?" selected":""}>${esc(x)}</option>`).join("")}</select>${r3Inp(`items.${i}.hours.${j}.h`,h.h,{type:"number",ph:"hours"})}
+          <span style="font-size:12px;color:#475569;text-align:right">${rs(qNum(h.h)*qNum((r.roles||{})[h.role]))}</span><button onclick="r3Row(${i},'hours','del',${j})" style="border:none;background:none;color:#C92A2A;font-size:13px">✕</button></div>`).join("")}
+        <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3Row(${i},'hours','add')">+ Activity</button>
+        <div style="font-size:12px;font-weight:800;margin:12px 0 4px">Hardware and materials <span style="font-weight:500;color:#94A3B8">per piece</span></div>
+        ${it.materials.map((m,j)=>`<div style="display:grid;grid-template-columns:2fr 70px 90px 80px 24px;gap:4px;margin-top:4px;align-items:center">${r3Inp(`items.${i}.materials.${j}.item`,m.item,{list:"r3-mats"})}${r3Inp(`items.${i}.materials.${j}.qty`,m.qty,{type:"number"})}${r3Inp(`items.${i}.materials.${j}.rate`,m.rate,{type:"number",ph:"₹ each"})}
+          <span style="font-size:12px;color:#475569;text-align:right">${rs(qNum(m.qty)*qNum(m.rate))}</span><button onclick="r3Row(${i},'materials','del',${j})" style="border:none;background:none;color:#C92A2A;font-size:13px">✕</button></div>`).join("")}
+        <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3Row(${i},'materials','add')">+ Material</button>
+      </div>`;}).join("")}
+      <button class="btn-s" style="padding:8px 14px" onclick="r3Item('add')">+ Another item</button>
+    </div>
+    <div id="r3-summary" class="card" style="position:sticky;top:70px"></div></div>`;
+  r3Summary();
+  if(window.innerWidth<820){ const g=$("r3-ed-grid"); if(g) g.style.gridTemplateColumns="1fr"; }
+}
+function r3Summary(){
+  const q=getQ(), el=$("r3-summary"); if(!q||!el||q.v!==3)return;
+  const c=r3Calc(q), line=(a,b,s)=>`<span style="${s||""}">${a}</span><span style="text-align:right;${s||""}">${b}</span>`;
+  el.innerHTML=`<div style="font-size:12px;font-weight:800;color:#94A3B8;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Cost build-up</div>
+    <div style="display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:12px;color:#475569">
+      ${line("Wood",rs(c.wood))}${line("Labour ("+c.hrs.toFixed(1)+" h)",rs(c.labour))}${line("Hardware and materials",rs(c.materials))}
+      ${line("Direct cost",rs(c.direct),"font-weight:700;color:#1A1A2E")}${line("Overhead "+Math.round(c.oh*1000)/10+"%",rs(c.overhead))}
+      ${line("Full cost",rs(c.full),"font-weight:800;color:#1A1A2E;font-size:14px")}</div>
+    <div style="font-size:12px;font-weight:800;color:#94A3B8;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px">Price (ex-GST, ex-freight)</div>
+    ${c.prices.map((p,j)=>{ const area=c.items.reduce((a,i)=>a+i.area*i.qty,0); return `<div style="display:flex;justify-content:space-between;padding:5px 0;border-top:1px solid #F1F5F9;font-size:13px"><span>${p.m}% margin</span><span style="font-weight:800">${rs(p.total)}${area?`<span style="font-weight:400;color:#94A3B8;font-size:11px"> · ${rs(p.total/area)}/sq ft</span>`:""}</span></div>`;}).join("")}
+    ${c.items.length>1||(c.items[0]&&c.items[0].qty>1)?`<div style="font-size:11px;color:#94A3B8;margin-top:6px">${c.items.map((ci,i)=>esc(q.items[i].name||"Item "+(i+1))+": "+ci.prices.map(p=>p.m+"% "+rs(p.unit)).join(" · ")+" each").join("<br>")}</div>`:""}
+    <div style="margin-top:12px"><label class="lbl">Price quoted to client ₹</label>${r3Inp("quoted.price",(q.quoted||{}).price,{type:"number",ph:"after you send it"})}
+      ${qNum((q.quoted||{}).price)?`<div style="font-size:12px;color:#475569;margin-top:4px">Margin at quoted price: <b>${Math.round((1-c.full/qNum(q.quoted.price))*1000)/10}%</b></div>`:""}</div>
+    <p style="font-size:11px;color:#94A3B8;margin:10px 0 0">Margin is on the selling price: full cost ÷ (1 − margin), rounded to ₹100. Overhead = pool ÷ (baseline − pool) of direct cost. Above the baseline, the real margin is higher.</p>`;
+}
+
+// ── ANALYTICS ───────────────────────────────────────────────────
+let r3AnPeriod="fy";
+renderAnalytics=function(){
+  const el=$("analytics-body"); if(!el)return;
+  el.innerHTML=monthlyOrdersHTML(leads)+r3OwnerHTML()+r3SourceHTML()+r3PipelineHTML()+r3CloseHTML()+topClientsHTML(leads);
+};
+function r3OwnerHTML(){
+  const byId={}; leads.forEach(l=>byId[String(l.id)]=l);
+  const now=ymNow();
+  const bk=allBookings(leads).filter(b=>r3AnPeriod==="fy"||b.date.slice(0,7)===now);
+  const by={}; bk.forEach(b=>{ const l=byId[String(b.lead)]; const o=(l&&l.owner)||"Not set"; by[o]=by[o]||{o,n:0,v:0,leads:new Set()}; by[o].n++; by[o].v+=b.value; by[o].leads.add(b.lead); });
+  const rows=Object.values(by).sort((a,b)=>b.v-a.v), tot=rows.reduce((a,r)=>a+r.v,0)||1;
+  let ang=-Math.PI/2; const R=70, cx=80, cy=80;
+  const arcs=rows.map(r=>{ const a=r.v/tot*Math.PI*2; const x1=cx+R*Math.cos(ang), y1=cy+R*Math.sin(ang); ang+=a; const x2=cx+R*Math.cos(ang), y2=cy+R*Math.sin(ang);
+    if(rows.length===1) return `<circle cx="${cx}" cy="${cy}" r="${R}" fill="${OWNER_COL[r.o]||"#868E96"}"/>`;
+    return `<path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${R},${R} 0 ${a>Math.PI?1:0} 1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${OWNER_COL[r.o]||"#868E96"}" stroke="#fff" stroke-width="2"/>`; }).join("");
+  const open=leads.filter(isDeal); const ob={}; open.forEach(l=>{const o=l.owner||"Not set"; ob[o]=ob[o]||{n:0,v:0}; ob[o].n++; ob[o].v+=Number(l.value)||0;});
+  const notSet=by["Not set"];
+  return `<div class="card an-section" style="margin-bottom:14px"><div class="an-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><span>Conversions by owner</span>
+      <span>${[["fy","This FY"],["month","This month"]].map(([k,t])=>`<button onclick="r3AnPeriod='${k}';renderAnalytics()" class="${r3AnPeriod===k?"btn-p":"btn-s"}" style="padding:4px 10px;font-size:12px;margin-left:4px">${t}</button>`).join("")}</span></div>
+    ${rows.length?`<div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap"><svg width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="Share of bookings by lead owner">${arcs}<circle cx="80" cy="80" r="38" fill="#fff"/><text x="80" y="78" text-anchor="middle" font-size="13" font-weight="800" fill="#1A1A2E">${fmtLakh(tot)}</text><text x="80" y="94" text-anchor="middle" font-size="10" fill="#94A3B8">${r3AnPeriod==="fy"?"this FY":"this month"}</text></svg>
+      <table style="flex:1;min-width:280px;border-collapse:collapse;font-size:13px"><tr style="color:#94A3B8;font-size:11px;text-transform:uppercase;text-align:left"><th style="padding:4px 6px">Owner</th><th style="padding:4px 6px;text-align:right">Orders</th><th style="padding:4px 6px;text-align:right">Booked</th><th style="padding:4px 6px;text-align:right">Share</th><th style="padding:4px 6px;text-align:right">Open deals</th></tr>
+      ${rows.map(r=>`<tr style="border-top:1px solid #F1F5F9"><td style="padding:6px">${ownerChip(r.o==="Not set"?"":r.o).replace('set owner','Not set')}</td><td style="padding:6px;text-align:right">${r.n}</td><td style="padding:6px;text-align:right;font-weight:700">${fmtLakh(r.v)}</td><td style="padding:6px;text-align:right">${Math.round(r.v/tot*100)}%</td><td style="padding:6px;text-align:right;color:#64748B">${ob[r.o]?ob[r.o].n+" · "+fmtLakh(ob[r.o].v):"—"}</td></tr>`).join("")}</table></div>`
+      :`<p style="color:#94A3B8;font-size:13px">No bookings in this period.</p>`}
+    <p style="font-size:11px;color:#94A3B8;margin:8px 0 0">Owner = who started the conversation (set on each lead). ${notSet?`${notSet.n} orders (${fmtLakh(notSet.v)}) have no owner yet: open those leads and set one.`:""}</p></div>`;
+}
+function r3SourceHTML(){
+  const rows=SRC_GROUPS.map(g=>({g,...groupStats(g)}));
+  const pc=(a,b)=>b?Math.round(a/b*1000)/10+"%":"—";
+  return `<div class="card an-section" style="margin-bottom:14px"><div class="an-head">Conversion by source</div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:600px;font-size:13px"><tr style="color:#94A3B8;font-size:11px;text-transform:uppercase;text-align:left"><th style="padding:4px 6px">Source</th><th style="padding:4px 6px;text-align:right">Leads</th><th style="padding:4px 6px;text-align:right">Contacted</th><th style="padding:4px 6px;text-align:right">Deals now</th><th style="padding:4px 6px;text-align:right">Won</th><th style="padding:4px 6px;text-align:right">Conversion</th><th style="padding:4px 6px;text-align:right">Booked</th></tr>
+    ${rows.map(r=>{ const contacted=r.contacts.length-r.st[""]; return `<tr style="border-top:1px solid #F1F5F9"><td style="padding:6px"><b>${esc(r.g.name)}</b><div style="font-size:11px;color:#94A3B8">${esc(r.g.sub)}</div></td><td style="padding:6px;text-align:right">${r.total}</td><td style="padding:6px;text-align:right">${contacted+r.deals+r.won} <span style="color:#94A3B8">(${pc(contacted+r.deals+r.won,r.total)})</span></td><td style="padding:6px;text-align:right">${r.deals}</td><td style="padding:6px;text-align:right;font-weight:700">${r.won}</td><td style="padding:6px;text-align:right;font-weight:700">${pc(r.won,r.total)}</td><td style="padding:6px;text-align:right;font-weight:700">${r.wonV?fmtLakh(r.wonV):"—"}</td></tr>`;}).join("")}
+    </table></div><p style="font-size:11px;color:#94A3B8;margin:8px 0 0">All leads, all dates. Shows don't count leads won before the show started. Contacted = messaged, replied, not interested, a deal, or won.</p></div>`;
+}
+function r3PipelineHTML(){
+  const st=["Qualified Lead","Requirement Discussion","Site Visit","Sample Sharing","Costing","Proforma Shared","Proforma Discussion","On Hold"];
+  const rows=st.map(s=>{ const ls=leads.filter(l=>resolveStage(l)===s); return {s,n:ls.length,v:ls.reduce((a,l)=>a+(Number(l.value)||0),0),nv:ls.filter(l=>!Number(l.value)).length}; }).filter(r=>r.n);
+  const max=Math.max(1,...rows.map(r=>r.n));
+  return `<div class="card an-section" style="margin-bottom:14px"><div class="an-head">Pipeline by stage</div>
+    ${rows.map(r=>`<div style="display:grid;grid-template-columns:170px 1fr 120px;gap:10px;align-items:center;padding:4px 0;font-size:13px"><span>${esc(r.s)}</span><div style="background:#EEF0F4;border-radius:4px;height:10px"><div style="width:${r.n/max*100}%;height:10px;border-radius:4px;background:#1C7ED6"></div></div><span style="text-align:right"><b>${r.n}</b> · ${r.v?fmtLakh(r.v):"—"}${r.nv?` <span style="color:#C92A2A;font-size:11px">${r.nv} no value</span>`:""}</span></div>`).join("")||`<p style="color:#94A3B8;font-size:13px">No open deals.</p>`}</div>`;
+}
+function r3CloseHTML(){
+  const won=leads.filter(l=>resolveStage(l)==="Won"&&l.receivedDate&&l.closedDate&&l.closedDate>=l.receivedDate&&l.closedDate.slice(0,7)>=FY_START);
+  const days=won.map(l=>Math.round((new Date(l.closedDate)-new Date(l.receivedDate))/864e5)).sort((a,b)=>a-b);
+  const med=days.length?days[Math.floor(days.length/2)]:null;
+  const lost=leads.filter(l=>resolveStage(l)==="Lost"); const lr={}; lost.forEach(l=>{const k=l.lostReason||"Not given"; lr[k]=(lr[k]||0)+1;});
+  return `<div class="card an-section" style="margin-bottom:14px"><div class="an-head">Time to close and lost reasons</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">
+      <div><div style="font-size:24px;font-weight:800">${med!==null?med+" days":"—"}</div><div style="font-size:12px;color:#64748B">median from lead received to advance, this FY (${days.length} won leads with both dates)</div></div>
+      <div>${Object.entries(lr).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<div style="display:flex;justify-content:space-between;font-size:13px;padding:3px 0;border-bottom:1px solid #F1F5F9"><span>${esc(k)}</span><b>${n}</b></div>`).join("")||`<p style="color:#94A3B8;font-size:13px">No lost leads.</p>`}</div></div></div>`;
+}
+
+// qLead must save in the v3 format for new costings
+const _r3QLead=qLead;
+qLead=function(name){ const q=getQ(); if(q&&q.v===3){ const l=leads.find(x=>x.name===name); q.leadRef=name; q.leadId=l?String(l.id):""; r3SaveQuote(false); return; } _r3QLead(name); };
+// The long "All leads" list starts folded the first time (search and filters stay inside it).
+try{ if(localStorage.getItem('sec-collapsed-leads-view')===null){ localStorage.setItem('sec-collapsed-leads-view','1'); const b=$('secbody-leads-view'), c=$('chev-leads-view'); if(b) b.classList.add('collapsed'); if(c) c.style.transform='rotate(-90deg)'; } }catch(e){}
+
+</script>
 <script>
 // Toggle debug panel with Ctrl+Shift+D
 document.addEventListener('keydown', function(e) {
