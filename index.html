@@ -5379,16 +5379,19 @@ function renderDeals(){
   const counts={}; deals.forEach(l=>{const o=l.owner||"";counts[o]=(counts[o]||0)+1;});
   if(r3Owner==="__none") deals=deals.filter(l=>!l.owner); else if(r3Owner) deals=deals.filter(l=>l.owner===r3Owner);
   if(r3Search){ const q=r3Search.toLowerCase(); deals=deals.filter(l=>(l.name+" "+(l.source||"")+" "+(l.nextStep||"")).toLowerCase().includes(q)); }
-  deals.sort((a,b)=>{ const da=a.followUpDate||"9999", db=b.followUpDate||"9999"; return da<db?-1:da>db?1:(Number(b.value)||0)-(Number(a.value)||0); });
+  // Live deals first (most recent activity on top), then quiet ones by next-step date.
+  deals.sort((a,b)=>{ const la=isLive(a), lb=isLive(b); if(la!==lb) return la?-1:1; if(la) return byTouch(a,b); const da=a.followUpDate||"9999", db=b.followUpDate||"9999"; return da<db?-1:da>db?1:(Number(b.value)||0)-(Number(a.value)||0); });
+  const firstQuiet=deals.findIndex(l=>!isLive(l));
   const chip=(v,label,n)=>`<button onclick="r3Owner='${v}';renderDeals()" style="border:1.5px solid ${r3Owner===v?"#1A1A2E":"#E2E8F0"};background:${r3Owner===v?"#1A1A2E":"#fff"};color:${r3Owner===v?"#fff":"#475569"};border-radius:16px;padding:4px 11px;font-size:12px;font-weight:600">${label}${n!==undefined?` <span style="opacity:.7">${n}</span>`:""}</button>`;
-  const rows=deals.map(l=>{
+  const rows=deals.map((l,i)=>{
+    const divider=(i===firstQuiet&&i>0)?`<tr><td colspan="5" style="padding:10px 8px 4px;font-size:11px;font-weight:700;color:#94A3B8;text-transform:uppercase;letter-spacing:.05em">Quiet for 2+ weeks</td></tr>`:"";
     const st=resolveStage(l), late=l.followUpDate&&l.followUpDate<today, isToday=l.followUpDate===today;
     const needVal=["Proforma Shared","Proforma Discussion","Costing"].includes(st)&&!Number(l.value);
     const step=String(l.nextStep||"").trim();
     const days=late?Math.round((new Date(today)-new Date(l.followUpDate))/864e5):0;
     const e=leadExtra(l), cst=e.costing&&e.costing.status&&e.costing.status!=="done";
-    return `<tr onclick="openDetail(${l.id})" style="cursor:pointer;border-top:1px solid #F1F5F9">
-      <td style="padding:9px 8px"><div style="font-weight:700;font-size:13px">${esc(l.name)}</div><div style="font-size:11px;color:#94A3B8">${esc(srcGroup(l).name)}${l.source&&srcGroup(l).key==="rel"?" · "+esc(l.source):""}</div></td>
+    return divider+`<tr onclick="openDetail(${l.id})" style="cursor:pointer;border-top:1px solid #F1F5F9">
+      <td style="padding:9px 8px"><div style="font-weight:700;font-size:13px">${esc(l.name)}</div><div style="font-size:11px;color:#94A3B8">${esc(srcGroup(l).name)}${l.source&&srcGroup(l).key==="rel"?" · "+esc(l.source):""} · <span style="color:${isLive(l)?"#2F9E44":"#94A3B8"}">${touchAgo(l)}</span></div></td>
       <td style="padding:9px 8px">${stagePill(st)}${cst?` <span title="Costing requested" style="font-size:11px;background:#FFF4E6;color:#B35C00;border-radius:6px;padding:2px 6px;font-weight:700">costing</span>`:""}</td>
       <td style="padding:9px 8px;font-size:13px;font-weight:700;${needVal?"color:#C92A2A":"color:#2F9E44"}">${Number(l.value)?rs(l.value):needVal?"add value":"—"}</td>
       <td style="padding:9px 8px;font-size:12px;${late?"color:#C92A2A;font-weight:700":isToday?"color:#B07A00;font-weight:700":step?"color:#334155":"color:#C92A2A"}">${step?esc(step):"No next step"}<div style="font-size:11px;font-weight:600">${l.followUpDate?(late?days+"d late · ":isToday?"today · ":"")+dShort(l.followUpDate):"add a date"}</div></td>
@@ -5437,6 +5440,8 @@ function renderWorkList(){
   const el=$("r3-worklist"); if(!el)return;
   const g=SRC_GROUPS.find(x=>x.key===r3List); if(!g){ el.innerHTML=""; return; }
   let cs=leads.filter(l=>srcGroup(l)===g&&resolveStage(l)==="Enquiry");
+  // Replied first, then the most recently touched.
+  cs.sort((a,b)=>{ const ra=contactStatus(a)==="replied", rb=contactStatus(b)==="replied"; if(ra!==rb) return ra?-1:1; return byTouch(a,b); });
   const tot=cs.length;
   if(r3ListFilter!=="all") cs=cs.filter(l=>contactStatus(l)===(r3ListFilter||""));
   const f=(v,t)=>`<button onclick="r3ListFilter='${v}';renderWorkList()" class="${r3ListFilter===v?"btn-p":"btn-s"}" style="padding:4px 10px;font-size:12px">${t}</button>`;
@@ -5469,6 +5474,22 @@ function renderActivity(){
   el.innerHTML=`<div class="card" style="padding:14px 16px;margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px"><div style="font-size:15px;font-weight:800">Recent activity</div><a href="#" onclick="event.preventDefault();switchTab('updates')" style="font-size:12px;color:#1C7ED6">All activity →</a></div>
   ${rows.length?rows.map(({u,l})=>updateRowHTML(u,l)).join(""):`<p style="font-size:12px;color:#94A3B8">No updates yet.</p>`}</div>`;
 }
+
+// ── LIVE FIRST (28 Nov 2026): lists sort by each lead's last real activity ──
+// Activity = latest update (comment, stage or next-step change), contact status change,
+// or the date the lead came in. "Live" = activity in the last LIVE_DAYS days.
+const LIVE_DAYS=14;
+function lastTouch(l){
+  let t=String(l.receivedDate||l.createdAt||"").slice(0,10);
+  leadUpdates(l).forEach(u=>{ if(String(u.at)>t) t=String(u.at); });
+  const e=leadExtra(l); if(e.contactAt&&String(e.contactAt)>t) t=String(e.contactAt);
+  return t;
+}
+function isLive(l){ const t=lastTouch(l); if(!t) return false; const d=new Date(); d.setDate(d.getDate()-LIVE_DAYS); return t>=localDate(d); }
+function touchAgo(l){ const t=lastTouch(l); if(!t) return ""; return t.length>10?"active "+timeAgo(t):"came in "+dShort(t); }
+const byTouch=(a,b)=>lastTouch(b).localeCompare(lastTouch(a));
+const _r3Filtered=filteredLeads;
+filteredLeads=function(){ return _r3Filtered().sort(byTouch); };
 
 // ── LEAD DETAIL: owner + costing request ─────────────────────────
 const _r3RenderDetail=renderDetail;
