@@ -675,7 +675,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
     <div style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
       <div>
         <h2 style="font-size:18px;font-weight:800;color:#1A1A2E;font-family:Georgia,serif">✅ Converted</h2>
-        <p style="font-size:12px;color:#94A3B8;margin-top:2px">Orders converted each month (ex-GST, ex-freight), against the ₹33.3 L target</p>
+        <p style="font-size:12px;color:#94A3B8;margin-top:2px">Orders converted each month (ex-GST, ex-freight), against the monthly target (₹40 L)</p>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <input class="inp" id="won-search" style="width:180px" placeholder="Search client or proforma…" oninput="renderWon()"/>
@@ -2967,7 +2967,7 @@ function dlXLS(){
 // win-rate and close-day analytics count ONLY leads received on or after
 // ANALYTICS_FRESH_START. The one history kept is bookings per month.
 const ANALYTICS_FRESH_START="2026-11-19"; // moved to 19 Nov so the AD Mumbai catalogue leads count (Avantika, 20 Nov)
-const MONTHLY_TARGET=3330000; // Rs 33.3 L a month ex-GST = Rs 4 Cr exit run rate
+const MONTHLY_TARGET=4000000; // Rs 40 L a month ex-GST (= Rs 4.8 Cr a year); set by Avantika 30 Nov 2026, was Rs 33.3 L
 // Bookings come from the orders on Won leads (each order counts in the month of its
 // date, value ex-GST and ex-freight). A Won lead with no orders yet counts once, on its
 // closed date, at its lead value. FY 2026-27 orders were filled in from Workshop on
@@ -3080,7 +3080,7 @@ function monthlyOrdersHTML(all){
   const ahead=cur.v>=onTrack;
   const fy=rows.filter(r=>r.m<=now), fyTotal=fy.reduce((a,r)=>a+r.v,0), fyAvg=fy.length?fyTotal/fy.length:0;
   return `<div class="card an-section" style="margin-bottom:14px">
-    <div class="an-head">🎯 Bookings vs ${fmtL(MONTHLY_TARGET)} a month (₹4 Cr run rate)</div>
+    <div class="an-head">🎯 Bookings vs ${fmtL(MONTHLY_TARGET)} a month (₹4.8 Cr a year)</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:6px 0 14px">
       <div style="background:#F8FAFC;border-radius:8px;padding:10px"><div style="font-size:10px;color:#94A3B8;font-weight:700;text-transform:uppercase">This month</div><div style="font-size:20px;font-weight:800;color:${ahead?"#2F9E44":"#C92A2A"}">${fmtL(cur.v)}</div><div style="font-size:11px;color:#64748B">${pct}% of target · ${cur.n} orders</div></div>
       <div style="background:#F8FAFC;border-radius:8px;padding:10px"><div style="font-size:10px;color:#94A3B8;font-weight:700;text-transform:uppercase">On track by today</div><div style="font-size:20px;font-weight:800">${fmtL(onTrack)}</div><div style="font-size:11px;color:#64748B">${ahead?"Ahead":"Behind"} by ${fmtL(Math.abs(cur.v-onTrack))}</div></div>
