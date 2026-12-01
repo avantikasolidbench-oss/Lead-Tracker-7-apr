@@ -836,7 +836,7 @@ const SOURCES  = ["AD HydAD","India Design ID","AD Mumbai","Existing B2B","Exist
 const STAGES   = ["Enquiry","Qualified Lead","Requirement Discussion","Costing","Proforma Shared","Proforma Discussion","Won","Lost","On Hold","Site Visit","Sample Sharing"];
 const MAIN_STAGES = ["Enquiry","Qualified Lead","Requirement Discussion","Costing","Proforma Shared","Proforma Discussion","Won","Lost"];
 const SIDE_STAGES = ["On Hold","Site Visit","Sample Sharing"];
-const CHANNELS = ["Personal WhatsApp","Company WhatsApp","AiSensy","Email","Phone Call"];
+const CHANNELS = ["Personal WhatsApp","Aakanksha personal","Sneha personal","Company WhatsApp","AiSensy","Email","Phone Call"];
 const TEAM     = ["Me","Designer"];
 const MONTHS   = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
@@ -884,8 +884,8 @@ const STAGE_TASKS = {
   "Sample Sharing":         [["Arrange Samples","Me"],["Follow Up after Samples","Me"]],
 };
 
-const CH_ICON = {"Personal WhatsApp":"📱","Company WhatsApp":"🏢","AiSensy":"💬","Email":"📧","Phone Call":"📞"};
-const CH_COL  = {"Personal WhatsApp":["#F0FFF4","#276749"],"AiSensy":["#E6FCF5","#087F5B"],"Company WhatsApp":["#EEF2FF","#3730A3"],"Email":["#FFF8E1","#92400E"],"Phone Call":["#F0F4FF","#3B5BDB"]};
+const CH_ICON = {"Personal WhatsApp":"📱","Aakanksha personal":"📱","Sneha personal":"📱","Company WhatsApp":"🏢","AiSensy":"💬","Email":"📧","Phone Call":"📞"};
+const CH_COL  = {"Personal WhatsApp":["#F0FFF4","#276749"],"Aakanksha personal":["#FFF0F6","#A61E4D"],"Sneha personal":["#F3F0FF","#5F3DC4"],"AiSensy":["#E6FCF5","#087F5B"],"Company WhatsApp":["#EEF2FF","#3730A3"],"Email":["#FFF8E1","#92400E"],"Phone Call":["#F0F4FF","#3B5BDB"]};
 
 // URLs are built with join so no string holds a double slash (Google HtmlService cut such strings in Workshop, 20 Nov).
 const HTTPS = ["https:", ""].join("/") + "/";
@@ -1490,7 +1490,9 @@ function doAddLead(){
   const lead={id:nextId++,name,source:$("add-source").value,stage:$("add-stage").value,value:"",
     channels:getChannelPicker("add-channels"),phoneNum:$("add-phone-num").value,phoneNum2:$("add-phone-num2").value,
     email:$("add-email").value,email2:$("add-email2").value,followUpDate:$("add-followup").value,
-    notes:$("add-notes").value,receivedDate:$("add-received").value,tasks:[],invoices:[],createdAt:todayStr()};
+    notes:$("add-notes").value,receivedDate:$("add-received").value,tasks:[],invoices:[],createdAt:todayStr(),
+    // 1 Dec 2026: timestamp the new lead so it sorts to the top of the live-first lists
+    updates:[{id:Date.now().toString(36)+"c",at:new Date().toISOString(),by:(typeof getMe==="function"&&getMe())||"Owner",kind:"created",text:"Lead added"}]};
   leads.unshift(lead);lSave();schedUpsert(lead);
   $("add-name").value="";$("add-notes").value="";$("add-followup").value="";
   $("add-phone-num").value="";$("add-phone-num2").value="";$("add-email").value="";$("add-email2").value="";$("add-received").value="";
@@ -5582,7 +5584,7 @@ function r3SaveQuote(now){
   const woods=[...new Set((q.items||[]).flatMap(it=>(it.parts||[]).map(p=>p.wood)).filter(Boolean))].join(", ");
   const sheet={id:q.id,name:q.name||"Untitled costing",leadRef:q.leadRef||"",woodName:woods,woodPrice:"",wastage:"",multiplier:"",
     totalCft:Math.round(c.items.reduce((a,i)=>a+i.cft*i.qty,0)*1000)/1000,costRef:Math.round(c.full),savedCostRef:p40,notes:q.notes||"",rows:[],createdAt:q.createdAt,grandTotal:p40,costingBy:q.costingBy||"",
-    sheetDataJson:JSON.stringify({v:3,kind:"quote",leadId:q.leadId,rates:q.rates,items:q.items,quoted:q.quoted||{},notes:q.notes||"",costingBy:q.costingBy||"",savedAt:q.savedAt,createdAt:q.createdAt})};
+    sheetDataJson:JSON.stringify({v:3,kind:"quote",leadId:q.leadId,unit:q.unit||"mm",rates:q.rates,items:q.items,quoted:q.quoted||{},notes:q.notes||"",costingBy:q.costingBy||"",savedAt:q.savedAt,createdAt:q.createdAt})};
   clearTimeout(_qSaveT);
   const go=()=>sPost({action:"saveCosting",sheet}).then(()=>setSS("ok","Costing saved ✓")).catch(()=>setSS("error","Sync error"));
   if(now) go(); else _qSaveT=setTimeout(go,1200);
@@ -5606,6 +5608,12 @@ function r3Item(act,i){ const q=getQ(); if(!q)return;
   if(act==="del"&&q.items.length>1) q.items.splice(i,1);
   if(act==="copy"){ const c=JSON.parse(JSON.stringify(q.items[i])); c.name=(c.name||"Item")+" (copy)"; q.items.splice(i+1,0,c); }
   r3SaveQuote(false); renderCosting(); }
+// Delete a costing for everyone (sheet + this browser), after a confirm. 1 Dec 2026.
+function r3Delete(id){ const s=quotes.find(x=>String(x.id)===String(id)); if(!s||String(id)===R3_RATES_ID) return;
+  if(!confirm(`Delete the costing "${s.name||"Untitled"}"?\n\nThis removes it for everyone and can't be undone.`)) return;
+  quotes=quotes.filter(x=>String(x.id)!==String(id)); qSave(); if(String(activeQuote)===String(id)) activeQuote=null;
+  sPost({action:"deleteCosting",id:String(id)}).then(()=>setSS("ok","Costing deleted ✓")).catch(()=>setSS("error","Delete failed - try again"));
+  renderCosting(); }
 function r3Copy(id){ const s=quotes.find(x=>x.id===id); if(!s)return; const c=JSON.parse(JSON.stringify(s)); c.id="Q"+Date.now(); c.name=(s.name||"Costing")+" (copy)"; c.createdAt=todayStr(); c.savedAt=""; c.quoted={}; c.leadId=""; c.leadRef=""; c.costingBy=getMe()||""; if(c.v===3) c.rates=JSON.parse(JSON.stringify(r3GetRates())); quotes.unshift(c); activeQuote=c.id; qSave(); if(c.v===3) r3SaveQuote(true); else saveQuote(true); renderCosting(); window.scrollTo(0,0); }
 function r3MarkReady(){
   const q=getQ(); if(!q)return; r3SaveQuote(true);
@@ -5672,7 +5680,7 @@ function r3RenderHome(el){
             <td style="padding:7px 6px;text-align:right">${rs(full)}</td><td style="padding:7px 6px;text-align:right;font-weight:700">${rs(p40)}${area?`<div style="color:#94A3B8;font-weight:400">${rs(p40/area)}/sq ft</div>`:""}</td>
             <td style="padding:7px 6px;text-align:right">${qd?rs(qd):"—"}</td>
             <td style="padding:7px 6px">${st?stagePill(st):""}</td>
-            <td style="padding:7px 6px" onclick="event.stopPropagation()"><button class="btn-s" style="padding:4px 9px;font-size:11px" onclick="r3Copy('${x.id}')">Copy</button></td></tr>`;}).join("")||`<tr><td colspan="9" style="padding:16px;color:#94A3B8;text-align:center">No costings match</td></tr>`}
+            <td style="padding:7px 6px" onclick="event.stopPropagation()"><button class="btn-s" style="padding:4px 9px;font-size:11px" onclick="r3Copy('${x.id}')">Copy</button> <button class="btn-s" title="Delete this costing" style="padding:4px 8px;font-size:11px;color:#C92A2A" onclick="r3Delete('${x.id}')">✕</button></td></tr>`;}).join("")||`<tr><td colspan="9" style="padding:16px;color:#94A3B8;text-align:center">No costings match</td></tr>`}
       </table></div></div>`;
 }
 function r3OpenRates(){
@@ -5710,7 +5718,7 @@ function r3RenderEditor(el,q){
   const r=q.rates||r3GetRates(), c=r3Calc(q), woods=Object.keys(r.woods||{}), roles=Object.keys(r.roles||{});
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
       <button class="back-btn" onclick="r3SaveQuote(true);qBack()">← All costings</button>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:7px 12px;font-size:12px" onclick="r3Copy('${q.id}')">Copy</button><button class="btn-p" style="padding:7px 12px;font-size:12px" onclick="r3MarkReady()">Send back to lead</button></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:7px 12px;font-size:12px" onclick="r3Copy('${q.id}')">Copy</button><button class="btn-s" style="padding:7px 12px;font-size:12px;color:#C92A2A" onclick="r3Delete('${q.id}')">Delete</button><button class="btn-p" style="padding:7px 12px;font-size:12px" onclick="r3MarkReady()">Send back to lead</button></div></div>
     <datalist id="r3-woods">${woods.map(w=>`<option>${esc(w)}</option>`).join("")}</datalist><datalist id="r3-steps">${R3_STEPS.map(s=>`<option>${esc(s[0])}</option>`).join("")}</datalist><datalist id="r3-mats">${R3_MATERIALS.map(m=>`<option>${esc(m[0])}</option>`).join("")}</datalist>
     <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start" id="r3-ed-grid">
     <div>
