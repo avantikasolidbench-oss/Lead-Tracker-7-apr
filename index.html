@@ -5519,41 +5519,59 @@ const _r3DoAddLead=typeof doAddLead==="function"?doAddLead:null;
 if(_r3DoAddLead) doAddLead=function(){ const o=($("add-owner")||{}).value||""; const before=new Set(leads.map(l=>String(l.id))); _r3DoAddLead.apply(this,arguments); const nl=leads.find(l=>!before.has(String(l.id))); if(nl&&o){ nl.owner=o; saveLead(nl); flushSave(); } };
 
 // ── COSTING (Studio Revee method) ────────────────────────────────
-const R3_RATES_ID="R3RATES";
+// RATE CARD (30 Nov 2026, Avantika): averages reviewed every 3 months, so quotes stay steady.
+// One all-in workshop hour = (workshop pay + other salaries + running costs + depreciation)
+//   / (paid workshop hours x productive share). No separate overhead %, nothing loaded on wood.
+// A recovery buffer % is added to full cost before the margins (to recover past under-costing).
+const R3_RATES_ID="RATECARD";
 const R3_DEFAULT_RATES={
-  woods:{"CP Teak":{rate:5800,waste:20},"White Oak":{rate:4300,waste:40},"Rosewood (sheesham)":{rate:2700,waste:20},"White Ash":{rate:2200,waste:25},"Agar":{rate:2310,waste:25},"Sal":{rate:2600,waste:10},"Eucalyptus":{rate:0,waste:25}},
+  card:"Rate card Dec 2026",
+  basis:{workshopPay:596000, otherSalaries:523000, running:807000, depreciation:57000, paidHours:6040, productive:65},
+  hourRate:505, buffer:10,
+  woods:{"CP Teak":{rate:6500,waste:20},"White Oak":{rate:3850,waste:40},"Rosewood (sheesham)":{rate:2700,waste:20},"White Ash":{rate:2250,waste:25},"Agar":{rate:2325,waste:25},"Sal":{rate:2600,waste:10},"Eucalyptus":{rate:2000,waste:25}},
   roles:{"Carpenter":106,"Helper":76},
   pool:1303471, baseline:2500000, margins:[35,40,45,50],
-  asOf:"Nov 2026: labour from the Sep 2026 salary sheet incl. OT; overhead pool = office and management salaries + FY25-26 other expenses (ex-freight) + depreciation, per month"
+  asOf:"Aug-Oct 2026 averages: workshop pay Rs 5.96 L and paid hours 6,040 from the salary sheets; office + management Rs 4.58 L + Sneha Rs 0.65 L; other running costs Rs 8.07 L (FY25-26 ex-freight / 12, to be replaced by the Tally figures); depreciation + finance Rs 0.57 L; 65% of paid hours go into jobs; wood = Aug-Oct bill averages"
 };
-const R3_STEPS=[["Material selection and cutting","Carpenter"],["Planing and joinery","Carpenter"],["Carpentry and assembly","Carpenter"],["Lathe / turning","Carpenter"],["Carving","Carpenter"],["Fitting hardware","Carpenter"],["Upholstery","Carpenter"],["Sanding","Helper"],["Oiling / polishing","Helper"],["Packing","Helper"]];
-const R3_MATERIALS=[["Metal plate",900],["T-fitment",300],["Oil, sandpaper, screws, glue",2500],["Rubio polish (ml)",15],["D-nuts",25],["Castor wheels (set of 4)",1000],["Packing",1200],["Laser etching",1750]];
+// Workstations (30 Nov 2026, Avantika): fill the hours at each, leave the rest blank. Hours x the rate card hour.
+// 1 Dec 2026: Carving moved out of hours; it is costed per sq ft with CNC (below).
+const R3_STEPS=[["Cutting","Carpenter"],["Lathe","Carpenter"],["Carpentry","Carpenter"],["Weaving","Helper"],["Sanding","Helper"],["Oiling","Helper"]];
+// Extras (30 Nov / 1 Dec 2026, Avantika): added on top of wood and hours as quantity x rate per unit. Rates are filled per job.
+const R3_MATERIALS=[["Carving",0,"sq ft"],["CNC",0,"sq ft"],["Metal fitments",0,"nos"],["Foam",0,"sq ft"],["Stitching",0,"nos"],["Hardware",0,"set"],["Packing",0,"nos"]];
+const R3_MAT_UNITS=["nos","sq ft","rft","metre","kg","set","lump sum"];
+// Amount for one extra row: qty x rate; a lump sum with no qty counts once.
+// A sq ft row with length and width (in the costing's size unit, uf = mm per unit) works its sq ft out from them.
+function r3MatSqft(m,uf){ return m.unit==="sq ft"&&qNum(m.l)>0&&qNum(m.w)>0 ? qNum(m.l)*qNum(m.w)*(uf||1)*(uf||1)/92903.04 : null; }
+function r3MatQty(m,uf){ const s=r3MatSqft(m,uf); return s!==null?s:(m.unit==="lump sum"&&(m.qty===""||m.qty===undefined)?1:qNum(m.qty)); }
+function r3MatAmt(m,uf){ return r3MatQty(m,uf)*qNum(m.rate); }
 let r3Rates=null, r3Pulled=false;
 function r3GetRates(){ if(r3Rates) return r3Rates; const r=quotes.find(q=>q.id===R3_RATES_ID); r3Rates=JSON.parse(JSON.stringify(Object.assign({},R3_DEFAULT_RATES,r&&r.rates?r.rates:{}))); return r3Rates; }
+function rcHourRate(b){ if(!b) return 0; const hrs=qNum(b.paidHours)*qNum(b.productive)/100; return hrs>0?Math.round((qNum(b.workshopPay)+qNum(b.otherSalaries)+qNum(b.running)+qNum(b.depreciation))/hrs):0; }
 const ovhPct=r=>{ const p=qNum(r.pool), b=qNum(r.baseline); return b>p&&p>0?p/(b-p):0; };
 function r3Calc(q){
-  const r=q.rates||r3GetRates(), oh=ovhPct(r);
+  const r=q.rates||r3GetRates(), card=qNum(r.hourRate)>0, oh=card?0:ovhPct(r), bufPct=card?qNum(r.buffer):0;
   const items=(q.items||[]).map(it=>{
-    const parts=(it.parts||[]).map(p=>{ const cft=qNum(p.l)*qNum(p.w)*qNum(p.t)*Math.max(1,qNum(p.q)||1)/MM3_PER_CFT; const w=(r.woods||{})[p.wood]||{}; const waste=p.waste!==undefined&&p.waste!==""?qNum(p.waste):qNum(w.waste); const rate=p.rate!==undefined&&p.rate!==""?qNum(p.rate):qNum(w.rate); return {cft,buy:cft*(1+waste/100),cost:cft*(1+waste/100)*rate,waste,rate}; });
+    const uf=R3_UNITS[q.unit]||1;
+    const parts=(it.parts||[]).map(p=>{ const cft=qNum(p.l)*qNum(p.w)*qNum(p.t)*uf*uf*uf*Math.max(1,qNum(p.q)||1)/MM3_PER_CFT; const w=(r.woods||{})[p.wood]||{}; const waste=p.waste!==undefined&&p.waste!==""?qNum(p.waste):qNum(w.waste); const rate=p.rate!==undefined&&p.rate!==""?qNum(p.rate):qNum(w.rate); return {cft,buy:cft*(1+waste/100),cost:cft*(1+waste/100)*rate,waste,rate}; });
     const wood=parts.reduce((a,p)=>a+p.cost,0), cft=parts.reduce((a,p)=>a+p.buy,0);
     const hrs=(it.hours||[]).reduce((a,h)=>a+qNum(h.h),0);
-    const labour=(it.hours||[]).reduce((a,h)=>a+qNum(h.h)*qNum((r.roles||{})[h.role]),0);
-    const materials=(it.materials||[]).reduce((a,m)=>a+qNum(m.qty)*qNum(m.rate),0);
-    const direct=wood+labour+materials, overhead=direct*oh, full=direct+overhead, qty=Math.max(1,qNum(it.qty)||1);
-    const prices=(r.margins||[35,40,45,50]).map(m=>({m,unit:roundUp100(full/(1-m/100))}));
+    const labour=(it.hours||[]).reduce((a,h)=>a+qNum(h.h)*(card?qNum(r.hourRate):qNum((r.roles||{})[h.role])),0);
+    const materials=(it.materials||[]).reduce((a,m)=>a+r3MatAmt(m,uf),0);
+    const direct=wood+labour+materials, overhead=direct*oh, full=direct+overhead, buffer=full*bufPct/100, base=full+buffer, qty=Math.max(1,qNum(it.qty)||1);
+    const prices=(r.margins||[35,40,45,50]).map(m=>({m,unit:roundUp100(base/(1-m/100))}));
     const area=qNum(it.lenFt)*qNum(it.widFt);
-    return {parts,wood,cft,hrs,labour,materials,direct,overhead,full,qty,prices,area};
+    return {parts,wood,cft,hrs,labour,materials,direct,overhead,full,buffer,base,qty,prices,area};
   });
   const sum=k=>items.reduce((a,i)=>a+i[k]*i.qty,0);
   const margins=(r.margins||[35,40,45,50]);
-  return {items,oh,wood:sum("wood"),labour:sum("labour"),materials:sum("materials"),direct:sum("direct"),overhead:sum("overhead"),full:sum("full"),hrs:sum("hrs"),
+  return {items,oh,card,bufPct,hourRate:qNum(r.hourRate),cardName:r.card||"",buffer:sum("buffer"),base:sum("base"),wood:sum("wood"),labour:sum("labour"),materials:sum("materials"),direct:sum("direct"),overhead:sum("overhead"),full:sum("full"),hrs:sum("hrs"),
     prices:margins.map((m,j)=>({m,total:items.reduce((a,i)=>a+i.prices[j].unit*i.qty,0)}))};
 }
-function r3NewItem(){ return {name:"",qty:1,lenFt:"",widFt:"",parts:[{part:"",wood:"CP Teak",l:"",w:"",t:"",q:1,waste:"",rate:""}],hours:R3_STEPS.slice(0,3).concat([R3_STEPS[7],R3_STEPS[8]]).map(([s,r])=>({step:s,role:r,h:""})),materials:[{item:"Oil, sandpaper, screws, glue",qty:1,rate:2500}]}; }
+function r3NewItem(){ return {name:"",qty:1,lenFt:"",widFt:"",parts:[{part:"",wood:"CP Teak",l:"",w:"",t:"",q:1,waste:"",rate:""}],hours:R3_STEPS.map(([s,r])=>({step:s,role:r,h:""})),materials:R3_MATERIALS.map(([m,rt,u])=>({item:m,qty:"",unit:u||"nos",rate:rt||""}))}; }
 function r3NewQuote(leadId){
   const l=leadId?leads.find(x=>String(x.id)===String(leadId)):null;
   const q={v:3,kind:"quote",id:"Q"+Date.now(),name:l?(l.name+" - costing"):"",leadId:l?String(l.id):"",leadRef:l?l.name:"",createdAt:todayStr(),costingBy:getMe()||"",notes:l?((leadExtra(l).costing||{}).note||""):"",
-    rates:JSON.parse(JSON.stringify(r3GetRates())),items:[r3NewItem()],quoted:{},savedAt:""};
+    rates:JSON.parse(JSON.stringify(r3GetRates())),items:[r3NewItem()],unit:(()=>{try{return localStorage.getItem("lt-r3-unit")||"mm";}catch(e){return "mm";}})(),quoted:{},savedAt:""};
   quotes.unshift(q); activeQuote=q.id; qSave();
   if(l){ const e=leadExtra(l); if(e.costing&&e.costing.status!=="done"){ e.costing.status="in progress"; e.costing.quoteId=q.id; e.costing.by2=getMe()||""; l.extra=Object.assign({},e); saveLead(l); } }
   switchTab("costing"); renderCosting(); window.scrollTo(0,0);
@@ -5569,13 +5587,18 @@ function r3SaveQuote(now){
   const go=()=>sPost({action:"saveCosting",sheet}).then(()=>setSS("ok","Costing saved ✓")).catch(()=>setSS("error","Sync error"));
   if(now) go(); else _qSaveT=setTimeout(go,1200);
 }
+// Wood size units: mm per unit. Costings without a unit are in mm.
+const R3_UNITS={mm:1,in:25.4,ft:304.8}, R3_UNIT_NAMES={mm:"mm",in:"inches",ft:"feet"};
+function r3SetUnit(u){ const q=getQ(); if(!q||!R3_UNITS[u])return; const from=R3_UNITS[q.unit]||1, k=from/R3_UNITS[u], dp=u==="mm"?0:u==="in"?2:3;
+  (q.items||[]).forEach(it=>(it.parts||[]).concat(it.materials||[]).forEach(p=>["l","w","t"].forEach(d=>{ if(p[d]!==""&&p[d]!==undefined&&!isNaN(parseFloat(p[d]))) p[d]=String(+(parseFloat(p[d])*k).toFixed(dp)); })));
+  q.unit=u; try{localStorage.setItem("lt-r3-unit",u);}catch(e){} r3SaveQuote(false); renderCosting(); }
 function r3Set(path,val,redraw){
   const q=getQ(); if(!q)return; let o=q; const ks=path.split("."); for(let i=0;i<ks.length-1;i++){ if(o[ks[i]]===undefined||o[ks[i]]===null) o[ks[i]]={}; o=o[ks[i]]; } o[ks[ks.length-1]]=val;
   r3SaveQuote(false); r3Summary();
   if(redraw) setTimeout(()=>{ const a=document.activeElement, p=a&&a.dataset?a.dataset.path:""; renderCosting(); if(p){ const e=document.querySelector(`[data-path="${p}"]`); if(e) e.focus(); } },0);
 }
 function r3Row(i,kind,act,j){ const q=getQ(); if(!q)return; const it=q.items[i];
-  if(act==="add"){ if(kind==="parts") it.parts.push({part:"",wood:(it.parts[it.parts.length-1]||{}).wood||"CP Teak",l:"",w:"",t:"",q:1,waste:"",rate:""}); if(kind==="hours") it.hours.push({step:"",role:"Carpenter",h:""}); if(kind==="materials") it.materials.push({item:"",qty:1,rate:""}); }
+  if(act==="add"){ if(kind==="parts") it.parts.push({part:"",wood:(it.parts[it.parts.length-1]||{}).wood||"CP Teak",l:"",w:"",t:"",q:1,waste:"",rate:""}); if(kind==="hours") it.hours.push({step:"",role:"Carpenter",h:""}); if(kind==="materials") it.materials.push({item:"",qty:"",unit:"nos",rate:""}); }
   if(act==="del") it[kind].splice(j,1);
   r3SaveQuote(false); renderCosting(); }
 function r3Item(act,i){ const q=getQ(); if(!q)return;
@@ -5620,7 +5643,7 @@ function r3RenderHome(el){
     return (!q||txt.includes(q))&&(!r3DbWood||w.includes(r3DbWood)); });
   const r=r3GetRates();
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-      <div><h2 style="margin:0;font-size:18px">Costing</h2><p style="margin:2px 0 0;font-size:12px;color:#64748B">Wood + hours at salary rates + materials, plus overhead at ${Math.round(ovhPct(r)*1000)/10}% of direct cost (₹${(qNum(r.baseline)/1e5).toFixed(0)} L a month baseline). Prices at ${(r.margins||[]).join(" / ")}% margin.</p></div>
+      <div><h2 style="margin:0;font-size:18px">Costing</h2><p style="margin:2px 0 0;font-size:12px;color:#64748B">${esc(r.card||"Rate card")}: wood + hours at ₹${qNum(r.hourRate)}/h all-in + extras, plus ${qNum(r.buffer)}% recovery buffer. Prices at ${(r.margins||[]).join(" / ")}% margin.</p></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenRates()">Rates</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="costMode('old')">Very old costings</button><button class="btn-p" style="padding:8px 14px;font-size:12px" onclick="r3NewQuote()">+ New costing</button></div></div>
     <div id="r3-rates"></div>
     <div class="card" style="padding:14px 16px"><div style="font-size:15px;font-weight:800;margin-bottom:2px">Costing queue <span style="font-size:12px;font-weight:600;color:#94A3B8">${queue.length}</span></div>
@@ -5654,28 +5677,32 @@ function r3RenderHome(el){
 }
 function r3OpenRates(){
   const el=$("r3-rates"); if(!el)return; if(el.innerHTML){ el.innerHTML=""; return; }
-  const r=r3GetRates();
-  el.innerHTML=`<div class="card"><div style="font-weight:800;margin-bottom:4px">Rates for new costings</div><p style="font-size:12px;color:#64748B;margin:0 0 10px">${esc(r.asOf||"")}. Refresh monthly. Existing costings keep the rates they were made with.</p>
-    <div class="grid-3"><div><label class="lbl">Overhead pool ₹ / month</label><input class="inp" id="r3r-pool" type="number" value="${r.pool}"/></div>
-      <div><label class="lbl">Revenue baseline ₹ / month</label><input class="inp" id="r3r-base" type="number" value="${r.baseline}"/></div>
-      <div><label class="lbl">Margins %</label><input class="inp" id="r3r-m" value="${(r.margins||[]).join(", ")}"/></div></div>
-    <p style="font-size:12px;color:#475569;margin:6px 0 10px">Overhead on direct cost = pool ÷ (baseline − pool) = <b>${Math.round(ovhPct(r)*1000)/10}%</b></p>
-    <label class="lbl">Labour ₹ / hour, by role (salary sheet incl. OT). One per line: Role = rate</label>
-    <textarea class="inp" id="r3r-roles" rows="2">${Object.entries(r.roles).map(([k,v])=>k+" = "+v).join("\n")}</textarea>
-    <label class="lbl" style="margin-top:10px">Wood ₹ / cft (ex-GST) and wastage %. One per line: Wood = rate, wastage</label>
-    <textarea class="inp" id="r3r-woods" rows="7">${Object.entries(r.woods).map(([k,v])=>`${k} = ${v.rate}, ${v.waste}`).join("\n")}</textarea>
-    <button class="btn-p" style="margin-top:10px;padding:8px 16px" onclick="r3SaveRates()">Save rates</button></div>`;
+  const r=r3GetRates(), b=r.basis||{}, owner=currentRole==="owner";
+  const f=(id,label,v)=>`<div><label class="lbl">${label}</label><input class="inp" id="${id}" type="number" value="${v==null?"":v}" ${owner?"":"disabled"} oninput="r3RatePreview()"/></div>`;
+  el.innerHTML=`<div class="card"><div style="font-weight:800;margin-bottom:2px">${esc(r.card||"Rate card")}</div><p style="font-size:12px;color:#64748B;margin:0 0 10px">${esc(r.asOf||"")}. Reviewed every 3 months. Costings keep the card they were made with.${owner?"":" Only the owner login can change the rate card."}</p>
+    <div class="grid-3" style="margin-bottom:8px"><div><label class="lbl">Rate card name</label><input class="inp" id="rc-name" value="${esc(r.card||"")}" ${owner?"":"disabled"}/></div>${f("rc-buffer","Recovery buffer %",r.buffer)}<div><label class="lbl">Margins %</label><input class="inp" id="r3r-m" value="${(r.margins||[]).join(", ")}" ${owner?"":"disabled"}/></div></div>
+    <div style="font-size:12px;font-weight:800;margin:10px 0 4px">All-in workshop hour (3-month averages, per month)</div>
+    <div class="grid-3">${f("rc-wp","Workshop + helper pay ₹",b.workshopPay)}${f("rc-os","Office + management salaries ₹",b.otherSalaries)}${f("rc-run","Other running costs ₹ (ex-freight)",b.running)}</div>
+    <div class="grid-3" style="margin-top:8px">${f("rc-dep","Depreciation + finance ₹",b.depreciation)}${f("rc-ph","Paid workshop hours",b.paidHours)}${f("rc-pr","Share of hours on jobs %",b.productive)}</div>
+    <p id="rc-preview" style="font-size:13px;color:#1A1A2E;margin:8px 0 10px"></p>
+    <label class="lbl">Wood ₹ / cft (ex-GST, seasoned) and wastage %. One per line: Wood = rate, wastage</label>
+    <textarea class="inp" id="r3r-woods" rows="7" ${owner?"":"disabled"}>${Object.entries(r.woods).map(([k,v])=>`${k} = ${v.rate}, ${v.waste}`).join("\n")}</textarea>
+    ${owner?`<button class="btn-p" style="margin-top:10px;padding:8px 16px" onclick="r3SaveRates()">Save rate card</button>`:""}</div>`;
+  r3RatePreview();
 }
+function rcBasisFromForm(){ return {workshopPay:qNum($("rc-wp").value),otherSalaries:qNum($("rc-os").value),running:qNum($("rc-run").value),depreciation:qNum($("rc-dep").value),paidHours:qNum($("rc-ph").value),productive:qNum($("rc-pr").value)}; }
+function r3RatePreview(){ const el=$("rc-preview"); if(!el)return; const b=rcBasisFromForm(), hrs=Math.round(b.paidHours*b.productive/100), fixed=b.workshopPay+b.otherSalaries+b.running+b.depreciation;
+  el.innerHTML=`Fixed costs ${rs(fixed)} a month ÷ ${hrs.toLocaleString("en-IN")} job hours = <b>₹${rcHourRate(b)} per workshop hour</b> (labour ₹${hrs?Math.round(b.workshopPay/hrs):0} + running costs ₹${hrs?Math.round((fixed-b.workshopPay)/hrs):0})`; }
 function r3SaveRates(){
+  if(currentRole!=="owner") return;
   const r=r3GetRates();
-  r.pool=qNum($("r3r-pool").value); r.baseline=qNum($("r3r-base").value);
+  r.card=$("rc-name").value.trim()||r.card; r.basis=rcBasisFromForm(); r.hourRate=rcHourRate(r.basis); r.buffer=qNum($("rc-buffer").value);
   r.margins=$("r3r-m").value.split(",").map(qNum).filter(x=>x>0&&x<100);
-  const roles={}; $("r3r-roles").value.split("\n").forEach(s=>{const m=s.split("="); if(m.length===2&&m[0].trim()) roles[m[0].trim()]=qNum(m[1]);}); r.roles=roles;
   const woods={}; $("r3r-woods").value.split("\n").forEach(s=>{const m=s.split("="); if(m.length===2&&m[0].trim()){ const [a,b]=m[1].split(","); woods[m[0].trim()]={rate:qNum(a),waste:qNum(b)}; }}); r.woods=woods;
   r.asOf="Updated "+new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})+(getMe()?" by "+getMe():"");
-  let rec=quotes.find(q=>q.id===R3_RATES_ID); if(!rec){ rec={v:3,kind:"rates",id:R3_RATES_ID,name:"Costing rates",items:[],createdAt:todayStr()}; quotes.push(rec); }
+  let rec=quotes.find(q=>q.id===R3_RATES_ID); if(!rec){ rec={v:3,kind:"rates",id:R3_RATES_ID,name:"Rate card",items:[],createdAt:todayStr()}; quotes.push(rec); }
   rec.rates=JSON.parse(JSON.stringify(r)); rec.savedAt=new Date().toISOString(); qSave();
-  sPost({action:"saveCosting",sheet:{id:R3_RATES_ID,name:"Costing rates v3 (do not delete)",leadRef:"",rows:[],createdAt:rec.createdAt,grandTotal:0,sheetDataJson:JSON.stringify({v:3,kind:"rates",rates:rec.rates,savedAt:rec.savedAt,createdAt:rec.createdAt})}}).then(()=>setSS("ok","Rates saved ✓")).catch(()=>setSS("error","Sync error"));
+  sPost({action:"saveCosting",sheet:{id:R3_RATES_ID,name:"Rate card (do not delete)",leadRef:"",rows:[],createdAt:rec.createdAt,grandTotal:0,sheetDataJson:JSON.stringify({v:3,kind:"rates",rates:rec.rates,savedAt:rec.savedAt,createdAt:rec.createdAt})}}).then(()=>setSS("ok","Rate card saved ✓")).catch(()=>setSS("error","Sync error"));
   $("r3-rates").innerHTML=""; renderCosting();
 }
 function r3Inp(path,val,opts){ opts=opts||{}; return `<input class="inp-sm" data-path="${path}" ${opts.type?`type="${opts.type}"`:""} style="${opts.w?"width:"+opts.w:""}" value="${esc(val===undefined?"":val)}" placeholder="${esc(opts.ph||"")}" oninput="r3Set('${path}',this.${opts.type==="number"?"value":"value"},false)" onchange="r3Set('${path}',this.value,true)" ${opts.list?`list="${opts.list}"`:""}/>`; }
@@ -5699,7 +5726,7 @@ function r3RenderEditor(el,q){
           <div><label class="lbl">Length ft</label>${r3Inp(`items.${i}.lenFt`,it.lenFt,{type:"number",ph:"for ₹/sq ft"})}</div>
           <div><label class="lbl">Width ft</label>${r3Inp(`items.${i}.widFt`,it.widFt,{type:"number"})}</div>
           <div style="display:flex;gap:4px"><button class="btn-s" style="padding:5px 8px;font-size:11px" onclick="r3Item('copy',${i})">Copy</button>${q.items.length>1?`<button class="btn-s" style="padding:5px 8px;font-size:11px;color:#C92A2A" onclick="r3Item('del',${i})">✕</button>`:""}</div></div>
-        <div style="font-size:12px;font-weight:800;margin:12px 0 4px">Wood <span style="font-weight:500;color:#94A3B8">rough sizes in mm; wastage and rate default from Rates</span></div>
+        <div style="font-size:12px;font-weight:800;margin:12px 0 4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">Wood <span style="font-weight:500;color:#94A3B8">rough sizes in</span><span style="display:inline-flex;border:1px solid #E2E8F0;border-radius:6px;overflow:hidden">${Object.keys(R3_UNITS).map(u=>`<button onclick="r3SetUnit('${u}')" style="border:none;padding:3px 10px;font-size:11px;font-weight:700;cursor:pointer;${(q.unit||"mm")===u?"background:#1A1A2E;color:#fff":"background:#fff;color:#64748B"}">${R3_UNIT_NAMES[u]}</button>`).join("")}</span><span style="font-weight:500;color:#94A3B8">wastage and rate default from Rates</span></div>
         <div style="display:grid;grid-template-columns:1.6fr 1.2fr 70px 70px 60px 46px 54px 66px 24px;gap:4px;font-size:10px;color:#94A3B8;text-transform:uppercase"><span>Part</span><span>Wood</span><span>L</span><span>W</span><span>T</span><span>Qty</span><span>Waste%</span><span>₹/cft</span><span></span></div>
         ${it.parts.map((p,j)=>`<div style="display:grid;grid-template-columns:1.6fr 1.2fr 70px 70px 60px 46px 54px 66px 24px;gap:4px;margin-top:4px;align-items:center">
           ${r3Inp(`items.${i}.parts.${j}.part`,p.part,{ph:"Top"})}${r3Inp(`items.${i}.parts.${j}.wood`,p.wood,{list:"r3-woods"})}${r3Inp(`items.${i}.parts.${j}.l`,p.l,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.w`,p.w,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.t`,p.t,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.q`,p.q,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.waste`,p.waste,{type:"number",ph:String(ci.parts[j].waste)})}${r3Inp(`items.${i}.parts.${j}.rate`,p.rate,{type:"number",ph:String(ci.parts[j].rate)})}
@@ -5708,12 +5735,14 @@ function r3RenderEditor(el,q){
         <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3Row(${i},'parts','add')">+ Part</button>
         <div style="font-size:12px;font-weight:800;margin:12px 0 4px">Hours of work <span style="font-weight:500;color:#94A3B8">per piece</span></div>
         ${it.hours.map((h,j)=>`<div style="display:grid;grid-template-columns:2fr 1fr 70px 80px 24px;gap:4px;margin-top:4px;align-items:center">${r3Inp(`items.${i}.hours.${j}.step`,h.step,{list:"r3-steps"})}
-          <select class="inp-sm" onchange="r3Set('items.${i}.hours.${j}.role',this.value,true)">${roles.map(x=>`<option${x===h.role?" selected":""}>${esc(x)}</option>`).join("")}</select>${r3Inp(`items.${i}.hours.${j}.h`,h.h,{type:"number",ph:"hours"})}
-          <span style="font-size:12px;color:#475569;text-align:right">${rs(qNum(h.h)*qNum((r.roles||{})[h.role]))}</span><button onclick="r3Row(${i},'hours','del',${j})" style="border:none;background:none;color:#C92A2A;font-size:13px">✕</button></div>`).join("")}
+          ${qNum(r.hourRate)>0?`<span style="font-size:12px;color:#94A3B8">₹${qNum(r.hourRate)}/h</span>`:`<select class="inp-sm" onchange="r3Set('items.${i}.hours.${j}.role',this.value,true)">${roles.map(x=>`<option${x===h.role?" selected":""}>${esc(x)}</option>`).join("")}</select>`}${r3Inp(`items.${i}.hours.${j}.h`,h.h,{type:"number",ph:"hours"})}
+          <span style="font-size:12px;color:#475569;text-align:right">${rs(qNum(h.h)*(qNum(r.hourRate)>0?qNum(r.hourRate):qNum((r.roles||{})[h.role])))}</span><button onclick="r3Row(${i},'hours','del',${j})" style="border:none;background:none;color:#C92A2A;font-size:13px">✕</button></div>`).join("")}
         <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3Row(${i},'hours','add')">+ Activity</button>
-        <div style="font-size:12px;font-weight:800;margin:12px 0 4px">Hardware and materials <span style="font-weight:500;color:#94A3B8">per piece</span></div>
-        ${it.materials.map((m,j)=>`<div style="display:grid;grid-template-columns:2fr 70px 90px 80px 24px;gap:4px;margin-top:4px;align-items:center">${r3Inp(`items.${i}.materials.${j}.item`,m.item,{list:"r3-mats"})}${r3Inp(`items.${i}.materials.${j}.qty`,m.qty,{type:"number"})}${r3Inp(`items.${i}.materials.${j}.rate`,m.rate,{type:"number",ph:"₹ each"})}
-          <span style="font-size:12px;color:#475569;text-align:right">${rs(qNum(m.qty)*qNum(m.rate))}</span><button onclick="r3Row(${i},'materials','del',${j})" style="border:none;background:none;color:#C92A2A;font-size:13px">✕</button></div>`).join("")}
+        <div style="font-size:12px;font-weight:800;margin:12px 0 4px">Carving, CNC and extras <span style="font-weight:500;color:#94A3B8">per piece: quantity × rate per unit</span></div>
+        <div style="display:grid;grid-template-columns:2fr 64px 96px 86px 76px 24px;gap:4px;font-size:10px;color:#94A3B8;text-transform:uppercase"><span>Item</span><span>Qty</span><span>Unit</span><span>₹ per unit</span><span style="text-align:right">Amount</span><span></span></div>
+        ${it.materials.map((m,j)=>{ const un=m.unit||"nos", uf=R3_UNITS[q.unit]||1, sq=r3MatSqft(m,uf), uName=R3_UNIT_NAMES[q.unit||"mm"]; return `<div style="display:grid;grid-template-columns:2fr 64px 96px 86px 76px 24px;gap:4px;margin-top:4px;align-items:center">${r3Inp(`items.${i}.materials.${j}.item`,m.item,{list:"r3-mats"})}${sq!==null?`<span style="font-size:12px;font-weight:700;color:#1A1A2E;padding-left:4px" title="from length × width">${sq.toFixed(2)}</span>`:r3Inp(`items.${i}.materials.${j}.qty`,m.qty,{type:"number",ph:un==="lump sum"?"1":un})}<select class="inp-sm" onchange="r3Set('items.${i}.materials.${j}.unit',this.value,true)">${R3_MAT_UNITS.concat(R3_MAT_UNITS.includes(un)?[]:[un]).map(x=>`<option${x===un?" selected":""}>${esc(x)}</option>`).join("")}</select>${r3Inp(`items.${i}.materials.${j}.rate`,m.rate,{type:"number",ph:un==="nos"?"₹ each":un==="lump sum"?"₹ total":"₹/"+un})}
+          <span style="font-size:12px;color:#475569;text-align:right">${rs(r3MatAmt(m,uf))}</span><button onclick="r3Row(${i},'materials','del',${j})" style="border:none;background:none;color:#C92A2A;font-size:13px">✕</button></div>
+          ${un==="sq ft"?`<div style="display:flex;align-items:center;gap:4px;margin:2px 0 4px 2px;font-size:11px;color:#94A3B8">or size: L <span style="width:64px">${r3Inp(`items.${i}.materials.${j}.l`,m.l,{type:"number"})}</span> × W <span style="width:64px">${r3Inp(`items.${i}.materials.${j}.w`,m.w,{type:"number"})}</span> ${esc(uName)}${sq!==null?` = ${sq.toFixed(2)} sq ft`:""}</div>`:""}`;}).join("")}
         <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3Row(${i},'materials','add')">+ Material</button>
       </div>`;}).join("")}
       <button class="btn-s" style="padding:8px 14px" onclick="r3Item('add')">+ Another item</button>
@@ -5727,15 +5756,19 @@ function r3Summary(){
   const c=r3Calc(q), line=(a,b,s)=>`<span style="${s||""}">${a}</span><span style="text-align:right;${s||""}">${b}</span>`;
   el.innerHTML=`<div style="font-size:12px;font-weight:800;color:#94A3B8;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Cost build-up</div>
     <div style="display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:12px;color:#475569">
-      ${line("Wood",rs(c.wood))}${line("Labour ("+c.hrs.toFixed(1)+" h)",rs(c.labour))}${line("Hardware and materials",rs(c.materials))}
+      ${c.card?`${line("Wood",rs(c.wood))}${line("Workshop hours ("+c.hrs.toFixed(1)+" h × ₹"+c.hourRate+")",rs(c.labour))}${line("Extras and materials",rs(c.materials))}
+      ${line("Full cost",rs(c.full),"font-weight:700;color:#1A1A2E")}${line("Recovery buffer "+c.bufPct+"%",rs(c.buffer))}
+      ${line("Cost to price from",rs(c.base),"font-weight:800;color:#1A1A2E;font-size:14px")}`
+      :`${line("Wood",rs(c.wood))}${line("Labour ("+c.hrs.toFixed(1)+" h)",rs(c.labour))}${line("Hardware and materials",rs(c.materials))}
       ${line("Direct cost",rs(c.direct),"font-weight:700;color:#1A1A2E")}${line("Overhead "+Math.round(c.oh*1000)/10+"%",rs(c.overhead))}
-      ${line("Full cost",rs(c.full),"font-weight:800;color:#1A1A2E;font-size:14px")}</div>
+      ${line("Full cost",rs(c.full),"font-weight:800;color:#1A1A2E;font-size:14px")}`}</div>
+    ${c.card?`<div style="font-size:11px;color:#94A3B8;margin-top:4px">${esc(c.cardName)} · hours include all running costs</div>`:""}
     <div style="font-size:12px;font-weight:800;color:#94A3B8;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px">Price (ex-GST, ex-freight)</div>
     ${c.prices.map((p,j)=>{ const area=c.items.reduce((a,i)=>a+i.area*i.qty,0); return `<div style="display:flex;justify-content:space-between;padding:5px 0;border-top:1px solid #F1F5F9;font-size:13px"><span>${p.m}% margin</span><span style="font-weight:800">${rs(p.total)}${area?`<span style="font-weight:400;color:#94A3B8;font-size:11px"> · ${rs(p.total/area)}/sq ft</span>`:""}</span></div>`;}).join("")}
     ${c.items.length>1||(c.items[0]&&c.items[0].qty>1)?`<div style="font-size:11px;color:#94A3B8;margin-top:6px">${c.items.map((ci,i)=>esc(q.items[i].name||"Item "+(i+1))+": "+ci.prices.map(p=>p.m+"% "+rs(p.unit)).join(" · ")+" each").join("<br>")}</div>`:""}
     <div style="margin-top:12px"><label class="lbl">Price quoted to client ₹</label>${r3Inp("quoted.price",(q.quoted||{}).price,{type:"number",ph:"after you send it"})}
       ${qNum((q.quoted||{}).price)?`<div style="font-size:12px;color:#475569;margin-top:4px">Margin at quoted price: <b>${Math.round((1-c.full/qNum(q.quoted.price))*1000)/10}%</b></div>`:""}</div>
-    <p style="font-size:11px;color:#94A3B8;margin:10px 0 0">Margin is on the selling price: full cost ÷ (1 − margin), rounded to ₹100. Overhead = pool ÷ (baseline − pool) of direct cost. Above the baseline, the real margin is higher.</p>`;
+    <p style="font-size:11px;color:#94A3B8;margin:10px 0 0">${c.card?"Margin is on the selling price: (full cost + buffer) ÷ (1 − margin), rounded to ₹100. The margin at the quoted price is against full cost, so it includes the buffer.":"Margin is on the selling price: full cost ÷ (1 − margin), rounded to ₹100. Overhead = pool ÷ (baseline − pool) of direct cost. Above the baseline, the real margin is higher."}</p>`;
 }
 
 // ── ANALYTICS ───────────────────────────────────────────────────
