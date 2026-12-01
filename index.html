@@ -5606,7 +5606,7 @@ function r3SaveQuote(now){
   const woods=[...new Set((q.items||[]).flatMap(it=>(it.parts||[]).map(p=>p.wood)).filter(Boolean))].join(", ");
   const sheet={id:q.id,name:q.name||"Untitled costing",leadRef:q.leadRef||"",woodName:woods,woodPrice:"",wastage:"",multiplier:"",
     totalCft:Math.round(c.items.reduce((a,i)=>a+i.cft*i.qty,0)*1000)/1000,costRef:Math.round(c.full),savedCostRef:p40,notes:q.notes||"",rows:[],createdAt:q.createdAt,grandTotal:p40,costingBy:q.costingBy||"",
-    sheetDataJson:JSON.stringify({v:3,kind:"quote",leadId:q.leadId,unit:q.unit||"mm",rates:q.rates,items:q.items,quoted:q.quoted||{},notes:q.notes||"",costingBy:q.costingBy||"",savedAt:q.savedAt,createdAt:q.createdAt})};
+    sheetDataJson:JSON.stringify({v:3,kind:"quote",leadId:q.leadId,unit:q.unit||"mm",ptype:q.ptype||"new",product:q.product||null,variant:q.variant||"",rates:q.rates,items:q.items,quoted:q.quoted||{},notes:q.notes||"",costingBy:q.costingBy||"",savedAt:q.savedAt,createdAt:q.createdAt})};
   clearTimeout(_qSaveT);
   const go=()=>sPost({action:"saveCosting",sheet}).then(()=>setSS("ok","Costing saved ✓")).catch(()=>setSS("error","Sync error"));
   if(now) go(); else _qSaveT=setTimeout(go,1200);
@@ -5636,6 +5636,83 @@ function r3Delete(id){ const s=quotes.find(x=>String(x.id)===String(id)); if(!s|
   quotes=quotes.filter(x=>String(x.id)!==String(id)); qSave(); if(String(activeQuote)===String(id)) activeQuote=null;
   sPost({action:"deleteCosting",id:String(id)}).then(()=>setSS("ok","Costing deleted ✓")).catch(()=>setSS("error","Delete failed - try again"));
   renderCosting(); }
+// ── NEW vs EXISTING PRODUCT + PRICE LIST (1 Dec 2026, Avantika) ──
+// Existing product = a website product (solidbench.com catalogue, already loaded as allProducts) + size/wood text.
+// The standard quote rate per product+size lives in one costing record, PRICELIST. Anyone can set it; every change keeps who/when.
+const R3_PL_ID="PRICELIST";
+function r3PL(){ const r=quotes.find(q=>q.id===R3_PL_ID); return (r&&r.prices)||{}; }
+const r3PLKey=(handle,variant)=>String(handle||"").toLowerCase()+"|"+String(variant||"").trim().toLowerCase().replace(/\s+/g," ");
+function r3PLEntry(q){ const p=q&&q.product; return p?(r3PL()[r3PLKey(p.handle,q.variant)]||null):null; }
+function r3PastQuotes(q){ const p=q&&q.product; if(!p) return [];
+  return quotes.filter(x=>x.kind==="quote"&&x.v===3&&x.id!==q.id&&x.product&&x.product.handle===p.handle).map(x=>{ const c=r3Calc(x); return {name:x.name||"",lead:x.leadRef||"",variant:x.variant||"",by:x.costingBy||"",at:String(x.savedAt||x.createdAt||""),quoted:qNum((x.quoted||{}).price),p40:(c.prices.find(pp=>pp.m===40)||{}).total||0}; })
+    .sort((a,b)=>b.at.localeCompare(a.at)); }
+function r3SetPType(t){ const q=getQ(); if(!q)return; q.ptype=t; r3SaveQuote(false); renderCosting(); }
+function r3PickProduct(v){ const q=getQ(); if(!q)return; v=String(v||"").trim();
+  if(!v){ q.product=null; r3SaveQuote(false); renderCosting(); return; }
+  const p=(allProducts||[]).find(x=>x.name.toLowerCase()===v.toLowerCase());
+  if(!p){ setSS("error","Pick a product from the website list"); renderCosting(); return; }
+  q.product={id:p.id,handle:p.handle,name:p.name,web:p.price||0,url:p.url,img:p.img}; if(!q.name) q.name=p.name;
+  r3SaveQuote(false); renderCosting(); }
+async function r3SetStdRate(){ const q=getQ(), p=q&&q.product; if(!p)return;
+  const rate=qNum(($("r3-std-rate")||{}).value), note=String(($("r3-std-note")||{}).value||"").trim();
+  if(!(rate>0)){ setSS("error","Enter the standard rate first"); return; }
+  setSS("saving","Saving standard rate…");
+  let server=null; try{ const j=await sPost({action:"readCosting"}); server=(j.sheets||[]).find(x=>String(x.id)===R3_PL_ID)||null; }catch(e){}
+  let rec=quotes.find(x=>x.id===R3_PL_ID); if(!rec){ rec={v:3,kind:"pricelist",id:R3_PL_ID,name:"Price list",createdAt:todayStr(),prices:{}}; quotes.push(rec); }
+  if(server&&server.prices) rec.prices=JSON.parse(JSON.stringify(server.prices)); // start from the latest saved list so nobody's rate is lost
+  rec.prices=rec.prices||{};
+  const k=r3PLKey(p.handle,q.variant), old=rec.prices[k], at=new Date().toISOString(), by=getMe()||"";
+  const history=((old&&old.history)||[]).concat(old?[{rate:old.rate,by:old.by,at:old.at,note:old.note||""}]:[]).slice(-20);
+  rec.prices[k]={handle:p.handle,product:p.name,variant:q.variant||"",web:p.web||0,rate,by,at,note,from:q.name||"",history};
+  rec.savedAt=at; qSave();
+  try{ await sPost({action:"saveCosting",sheet:{id:R3_PL_ID,name:"Price list (do not delete)",leadRef:"",rows:[],createdAt:rec.createdAt||todayStr(),grandTotal:0,
+      sheetDataJson:JSON.stringify({v:3,kind:"pricelist",prices:rec.prices,savedAt:at,createdAt:rec.createdAt||todayStr()})}}); setSS("ok","Standard rate saved ✓"); }
+  catch(e){ setSS("error","Rate not saved - try again"); }
+  renderCosting(); }
+function r3ProductCard(q){
+  const t=q.ptype||"new", p=q.product||null;
+  const seg=(v,l)=>`<button onclick="r3SetPType('${v}')" style="border:none;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;${t===v?"background:#1A1A2E;color:#fff":"background:#fff;color:#64748B"}">${l}</button>`;
+  let body="";
+  if(t==="existing"){
+    const e=r3PLEntry(q), c=r3Calc(q), p40=(c.prices.find(pp=>pp.m===40)||{}).total||0, d=x=>x?new Date(x).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"";
+    const sizes=p?Object.values(r3PL()).filter(x=>x.handle===p.handle&&r3PLKey(x.handle,x.variant)!==r3PLKey(p.handle,q.variant)):[];
+    const past=r3PastQuotes(q).slice(0,8);
+    body=`<div class="grid-2" style="margin-top:10px">
+      <div><label class="lbl">Website product</label><input class="inp-sm" list="r3-products" value="${esc(p?p.name:"")}" placeholder="Type to search the website catalogue" onfocus="this.select()" onchange="r3PickProduct(this.value)"/>
+        <datalist id="r3-products">${(allProducts||[]).map(x=>`<option value="${esc(x.name)}">${x.price?"₹"+Number(x.price).toLocaleString("en-IN")+" ex-GST":""}</option>`).join("")}</datalist></div>
+      <div><label class="lbl">Size / wood / finish</label>${r3Inp("variant",q.variant,{ph:"e.g. 6 seater, CP Teak (blank = as on website)"})}</div></div>
+    ${p?`<div style="margin-top:10px;border:1px solid #E2E8F0;border-radius:10px;padding:12px">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:#64748B"><span>Website price: <b style="color:#1A1A2E">${p.web?rs(p.web):"—"}</b> ex-GST${p.url?` · <a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:#3B5BDB">open</a>`:""}</span><span>Size: <b style="color:#1A1A2E">${esc(q.variant||"as on website")}</b></span></div>
+      ${e?`<div style="margin-top:8px;background:#EBFBEE;border-radius:8px;padding:10px"><div style="font-size:11px;color:#2B8A3E;font-weight:800;text-transform:uppercase;letter-spacing:.05em">Standard quote rate</div>
+          <div style="font-size:22px;font-weight:800;color:#1A1A2E">${rs(e.rate)} <span style="font-size:12px;font-weight:500;color:#64748B">ex-GST, per piece</span></div>
+          <div style="font-size:11px;color:#64748B">Set by ${esc(e.by||"—")} on ${d(e.at)}${e.note?" · "+esc(e.note):""}</div></div>`
+        :`<div style="margin-top:8px;background:#FFF4E6;border-radius:8px;padding:10px;font-size:12px;color:#7A4A00">No standard rate yet for this product and size. Once agreed, save it below so everyone quotes the same.</div>`}
+      <div style="display:flex;gap:6px;align-items:end;flex-wrap:wrap;margin-top:8px">
+        <div style="width:130px"><label class="lbl">${e?"Change rate to ₹":"Standard rate ₹"}</label><input class="inp-sm" id="r3-std-rate" type="number" placeholder="${p40||""}" value=""/></div>
+        <div style="flex:1;min-width:160px"><label class="lbl">Why / note</label><input class="inp-sm" id="r3-std-note" placeholder="e.g. new wood rate, 40% on this costing"/></div>
+        <button class="btn-p" style="padding:7px 12px;font-size:12px" onclick="r3SetStdRate()">Save standard rate</button></div>
+      <div style="font-size:11px;color:#94A3B8;margin-top:4px">This costing at 40% margin: ${p40?rs(p40):"—"} per piece.</div>
+      ${e&&(e.history||[]).length?`<div style="font-size:11px;color:#64748B;margin-top:8px"><b>Earlier rates:</b> ${(e.history||[]).slice().reverse().slice(0,5).map(h=>`${rs(h.rate)} (${esc(h.by||"")}, ${d(h.at)})`).join(" · ")}</div>`:""}
+      ${sizes.length?`<div style="font-size:11px;color:#64748B;margin-top:6px"><b>Other sizes:</b> ${sizes.map(x=>`${esc(x.variant||"as on website")} ${rs(x.rate)}`).join(" · ")}</div>`:""}
+      ${past.length?`<div style="font-size:11px;color:#64748B;margin-top:8px"><b>Past costings for this product</b>${past.map(x=>`<div>${d(x.at)} · ${esc(x.lead||x.name)}${x.variant?" · "+esc(x.variant):""} · ${x.quoted?"quoted "+rs(x.quoted):"40% "+rs(x.p40)}${x.by?" · "+esc(x.by):""}</div>`).join("")}</div>`:""}
+    </div>`:""}`;
+  }
+  return `<div class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="font-size:12px;font-weight:800">Product</span>
+    <span style="display:inline-flex;border:1px solid #E2E8F0;border-radius:6px;overflow:hidden">${seg("new","New design")}${seg("existing","Existing product")}</span>
+    <span style="font-size:11px;color:#94A3B8">${t==="existing"?"Pick the website product; everyone quotes its standard rate.":"Costed from scratch."}</span></div>${body}</div>`;
+}
+function r3StdRateNote(q){ if((q.ptype||"new")!=="existing") return ""; const e=r3PLEntry(q); if(!e) return `<div style="font-size:12px;color:#7A4A00;background:#FFF4E6;border-radius:8px;padding:6px 8px;margin-top:8px">Existing product: no standard rate saved yet.</div>`;
+  const qp=qNum((q.quoted||{}).price), diff=qp&&Math.round(qp)!==Math.round(e.rate);
+  return `<div style="font-size:12px;background:${diff?"#FFF5F5":"#EBFBEE"};color:${diff?"#C92A2A":"#2B8A3E"};border-radius:8px;padding:6px 8px;margin-top:8px">Standard rate <b>${rs(e.rate)}</b> per piece${diff?` · quoted price ${rs(qp)} is different`:""}</div>`; }
+function r3OpenPriceList(){ const el=$("r3-pricelist"); if(!el)return; if(el.innerHTML){ el.innerHTML=""; return; } r3RenderPriceList(""); }
+function r3RenderPriceList(f){ const el=$("r3-pricelist"); if(!el)return; f=String(f||"").toLowerCase();
+  const rows=Object.values(r3PL()).filter(x=>!f||(x.product+" "+x.variant).toLowerCase().includes(f)).sort((a,b)=>(a.product+a.variant).localeCompare(b.product+b.variant));
+  const d=x=>x?new Date(x).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"";
+  el.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><div><div style="font-weight:800">Price list - existing products</div><p style="font-size:12px;color:#64748B;margin:2px 0 0">Standard quote rates, ex-GST per piece. Set from a costing marked "Existing product".</p></div>
+    <input class="inp-sm" style="max-width:220px" placeholder="Search" value="${esc(f)}" oninput="r3RenderPriceList(this.value);const i=document.querySelector('#r3-pricelist input');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}"/></div>
+    ${rows.length?`<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:10px"><tr style="text-align:left;font-size:11px;color:#94A3B8;text-transform:uppercase"><th style="padding:4px 6px">Product</th><th style="padding:4px 6px">Size / wood</th><th style="padding:4px 6px;text-align:right">Standard rate</th><th style="padding:4px 6px;text-align:right">Website</th><th style="padding:4px 6px">Set by</th></tr>
+      ${rows.map(x=>`<tr style="border-top:1px solid #F1F5F9"><td style="padding:6px">${esc(x.product)}</td><td style="padding:6px;color:#475569">${esc(x.variant||"as on website")}</td><td style="padding:6px;text-align:right;font-weight:800">${rs(x.rate)}</td><td style="padding:6px;text-align:right;color:#94A3B8">${x.web?rs(x.web):"—"}</td><td style="padding:6px;font-size:12px;color:#64748B">${esc(x.by||"")} ${d(x.at)}</td></tr>`).join("")}</table>`
+      :`<p style="font-size:13px;color:#94A3B8;margin-top:10px">${f?"Nothing matches.":"No standard rates yet. Open a costing, mark it Existing product, pick the product and save its rate."}</p>`}</div>`; }
 function r3Copy(id){ const s=quotes.find(x=>x.id===id); if(!s)return; const c=JSON.parse(JSON.stringify(s)); c.id="Q"+Date.now(); c.name=(s.name||"Costing")+" (copy)"; c.createdAt=todayStr(); c.savedAt=""; c.quoted={}; c.leadId=""; c.leadRef=""; c.costingBy=getMe()||""; if(c.v===3) c.rates=JSON.parse(JSON.stringify(r3GetRates())); quotes.unshift(c); activeQuote=c.id; qSave(); if(c.v===3) r3SaveQuote(true); else saveQuote(true); renderCosting(); window.scrollTo(0,0); }
 function r3MarkReady(){
   const q=getQ(); if(!q)return; r3SaveQuote(true);
@@ -5646,16 +5723,28 @@ function r3MarkReady(){
   addUpdate(l,"stage",`Costing ready: ${q.name||"costing"} · full cost ${rs(c.full)} · ${c.prices.map(p=>p.m+"% "+rs(p.total)).join(" · ")}`);
   saveLead(l); flushSave(); setSS("ok","Costing sent back to the lead ✓"); renderCosting();
 }
+// 1 Dec 2026: costings used to be fetched once per session, so a colleague's edits never showed until a full reload.
+// Now: fetched when the costing list shows (at most every 20 s), when a costing is opened, and on Refresh.
 async function r3PullCostings(force){
-  if(r3Pulled&&!force) return; r3Pulled=true;
-  try{ const j=await sPost({action:"readCosting"}); (j.sheets||[]).forEach(s=>{ if(!(s&&(s.v===2||s.v===3))) return;
+  if(!force&&r3Pulled&&Date.now()-r3Pulled<20000) return; r3Pulled=Date.now();
+  try{ const j=await sPost({action:"readCosting"}); const onServer=new Set();
+    (j.sheets||[]).forEach(s=>{ if(!(s&&(s.v===2||s.v===3))) return; onServer.add(String(s.id));
       const clean=Object.assign({},s); delete clean.rows; const i=quotes.findIndex(q=>String(q.id)===String(s.id));
       if(i<0) quotes.push(clean); else if(String(s.savedAt||"")>=String(quotes[i].savedAt||"")) quotes[i]=Object.assign({},quotes[i],clean); });
-    qSave(); r3Rates=null; renderCosting(); }catch(e){ console.error(e); }
+    // drop costings someone else deleted (saved here over 2 minutes ago, gone from the sheet)
+    const cut=new Date(Date.now()-120000).toISOString();
+    quotes=quotes.filter(q=>!(q.v===3&&q.kind==="quote"&&q.savedAt&&String(q.savedAt)<cut&&!onServer.has(String(q.id))&&String(q.id)!==String(activeQuote)));
+    qSave(); r3Rates=null;
+    // redraw without losing the box someone is typing in
+    const a=document.activeElement, p=a&&a.dataset?a.dataset.path:"", s0=a&&a.selectionStart;
+    renderCosting(); if(p){ const e=document.querySelector(`[data-path="${p}"]`); if(e){ e.focus(); try{ if(s0!=null) e.setSelectionRange(s0,s0); }catch(x){} } }
+  }catch(e){ console.error(e); }
 }
+const _r3QOpen=qOpen; qOpen=function(id){ _r3QOpen(id); r3PullCostings(true); };
+const _r3PullFromSheets=pullFromSheets; pullFromSheets=async function(){ const r=await _r3PullFromSheets.apply(this,arguments); r3PullCostings(true); return r; };
 const _r3RenderCostingV2=renderCosting;
 renderCosting=function(){
-  partitionCostings(); r3PullCostings(false);
+  partitionCostings(); if(!getQ()) r3PullCostings(false);
   const q=getQ();
   if(_costMode==="old"||(q&&q.v!==3)) return _r3RenderCostingV2();
   const el=$("costing-body"); if(!el)return;
@@ -5674,8 +5763,8 @@ function r3RenderHome(el){
   const r=r3GetRates();
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
       <div><h2 style="margin:0;font-size:18px">Costing</h2><p style="margin:2px 0 0;font-size:12px;color:#64748B">${esc(r.card||"Rate card")}: wood + hours at ₹${qNum(r.hourRate)}/h all-in + extras, plus ${qNum(r.buffer)}% recovery buffer. Prices at ${(r.margins||[]).join(" / ")}% margin.</p></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenRates()">Rates</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="costMode('old')">Very old costings</button><button class="btn-p" style="padding:8px 14px;font-size:12px" onclick="r3NewQuote()">+ New costing</button></div></div>
-    <div id="r3-rates"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenRates()">Rates</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenPriceList()">Price list</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="costMode('old')">Very old costings</button><button class="btn-p" style="padding:8px 14px;font-size:12px" onclick="r3NewQuote()">+ New costing</button></div></div>
+    <div id="r3-rates"></div><div id="r3-pricelist"></div>
     <div class="card" style="padding:14px 16px"><div style="font-size:15px;font-weight:800;margin-bottom:2px">Costing queue <span style="font-size:12px;font-weight:600;color:#94A3B8">${queue.length}</span></div>
       <div style="font-size:12px;color:#64748B;margin-bottom:8px">Requests from leads (Costing needed, on the lead). Do them in one sitting; "Send back to lead" posts the prices on the lead.</div>
       ${queue.length?queue.map(l=>{const c=leadExtra(l).costing; const late=c.by&&c.by<today;
@@ -5749,6 +5838,7 @@ function r3RenderEditor(el,q){
         <div><label class="lbl">Lead</label><input class="inp-sm" list="r3-leads" value="${esc(q.leadRef||"")}" placeholder="Type to search leads" onfocus="this.select()" onchange="r3PickLead(this.value)"/><datalist id="r3-leads">${leads.filter(l=>isOpen(l)||String(l.id)===String(q.leadId)).sort(byTouch).map(l=>`<option value="${esc(l.name)}">${esc([l.source,l.stage].filter(Boolean).join(" · "))}</option>`).join("")}</datalist></div>
         <div><label class="lbl">Costed by</label><select class="inp-sm" onchange="r3Set('costingBy',this.value,false)"><option value=""></option>${UPDATE_PEOPLE.map(p=>`<option${p===q.costingBy?" selected":""}>${p}</option>`).join("")}</select></div></div>
         <label class="lbl" style="margin-top:10px">Notes</label><textarea class="inp-sm" rows="2" data-path="notes" oninput="r3Set('notes',this.value,false)">${esc(q.notes||"")}</textarea></div>
+      ${r3ProductCard(q)}
       ${(q.items||[]).map((it,i)=>{ const ci=c.items[i]; return `<div class="card">
         <div style="display:grid;grid-template-columns:2fr 70px 80px 80px auto;gap:8px;align-items:end">
           <div><label class="lbl">Item ${i+1}</label>${r3Inp(`items.${i}.name`,it.name,{ph:"e.g. Rhine dining table"})}</div>
@@ -5805,6 +5895,7 @@ function r3Summary(){
     <div style="font-size:12px;font-weight:800;color:#94A3B8;text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px">Price (ex-GST, ex-freight)</div>
     ${c.prices.map((p,j)=>{ const area=c.items.reduce((a,i)=>a+i.area*i.qty,0); return `<div style="display:flex;justify-content:space-between;padding:5px 0;border-top:1px solid #F1F5F9;font-size:13px"><span>${p.m}% margin</span><span style="font-weight:800">${rs(p.total)}${area?`<span style="font-weight:400;color:#94A3B8;font-size:11px"> · ${rs(p.total/area)}/sq ft</span>`:""}</span></div>`;}).join("")}
     ${c.items.length>1||(c.items[0]&&c.items[0].qty>1)?`<div style="font-size:11px;color:#94A3B8;margin-top:6px">${c.items.map((ci,i)=>esc(q.items[i].name||"Item "+(i+1))+": "+ci.prices.map(p=>p.m+"% "+rs(p.unit)).join(" · ")+" each").join("<br>")}</div>`:""}
+    ${r3StdRateNote(q)}
     <div style="margin-top:12px"><label class="lbl">Price quoted to client ₹</label>${r3Inp("quoted.price",(q.quoted||{}).price,{type:"number",ph:"after you send it"})}
       ${qNum((q.quoted||{}).price)?`<div style="font-size:12px;color:#475569;margin-top:4px">Margin at quoted price: <b>${Math.round((1-c.full/qNum(q.quoted.price))*1000)/10}%</b></div>`:""}</div>
     <p style="font-size:11px;color:#94A3B8;margin:10px 0 0">${c.card?"Margin is on the selling price: (full cost + buffer) ÷ (1 − margin), rounded to ₹100. The margin at the quoted price is against full cost, so it includes the buffer.":"Margin is on the selling price: full cost ÷ (1 − margin), rounded to ₹100. Overhead = pool ÷ (baseline − pool) of direct cost. Above the baseline, the real margin is higher."}</p>`;
