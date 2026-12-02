@@ -4428,6 +4428,7 @@ async function inv_loadCatalog() {
         wood: inv_extractWood(p.title),
         dims: inv_extractDims(p.variants, p.title),
         tags: p.tags || [],
+        shopType: p.product_type || "",  // blank on the website = wood/fabric swatch, not a product (2 Dec 2026)
       };
     });
     inv_buildCategoryFilter();
@@ -5608,9 +5609,33 @@ function r3SaveQuote(now){
     totalCft:Math.round(c.items.reduce((a,i)=>a+i.cft*i.qty,0)*1000)/1000,costRef:Math.round(c.full),savedCostRef:p40,notes:q.notes||"",rows:[],createdAt:q.createdAt,grandTotal:p40,costingBy:q.costingBy||"",
     sheetDataJson:JSON.stringify({v:3,kind:"quote",leadId:q.leadId,unit:q.unit||"mm",ptype:q.ptype||"new",product:q.product||null,variant:q.variant||"",rates:q.rates,items:q.items,quoted:q.quoted||{},notes:q.notes||"",costingBy:q.costingBy||"",savedAt:q.savedAt,createdAt:q.createdAt})};
   clearTimeout(_qSaveT);
-  const go=()=>sPost({action:"saveCosting",sheet}).then(()=>setSS("ok","Costing saved ✓")).catch(()=>setSS("error","Sync error"));
-  if(now) go(); else _qSaveT=setTimeout(go,1200);
+  const seq=(r3SaveSeq[q.id]=(r3SaveSeq[q.id]||0)+1); r3SaveSt[q.id]={state:"pending"}; r3ShowSaveState();
+  const go=()=>{ r3SaveSt[sheet.id]={state:"saving"}; r3ShowSaveState();
+    return sPost({action:"saveCosting",sheet}).then(()=>{ if(r3SaveSeq[sheet.id]===seq){ r3SaveSt[sheet.id]={state:"saved",at:new Date()}; r3ShowSaveState(); } setSS("ok","Costing saved ✓"); })
+      .catch(()=>{ r3SaveSt[sheet.id]={state:"error"}; r3ShowSaveState(); setSS("error","Costing NOT saved - press Save"); }); };
+  if(now) return go(); _qSaveT=setTimeout(go,1200);
 }
+// ── SAVE STATUS + SAVE BUTTON (1 Dec 2026) ── autosave still runs; Save writes now and reads the sheet back to confirm.
+const r3SaveSt={}, r3SaveSeq={};
+function r3SaveLabel(id){ const s=r3SaveSt[id], t=d=>d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+  if(!s) return `<span style="color:#94A3B8">Autosaves to Google Sheets</span>`;
+  if(s.state==="pending") return `<span style="color:#B7791F">● Unsaved changes…</span>`;
+  if(s.state==="saving") return `<span style="color:#B7791F">● Saving…</span>`;
+  if(s.state==="saved") return `<span style="color:#2B8A3E">✓ Saved ${t(s.at)}</span>`;
+  if(s.state==="checked") return `<span style="color:#2B8A3E;font-weight:700">✓ Saved and checked in Google Sheets ${t(s.at)}</span>`;
+  return `<span style="color:#C92A2A;font-weight:700">✕ Not saved - press Save</span>`; }
+function r3ShowSaveState(){ const q=getQ(), el=$("r3-save-ind"); if(q&&el) el.innerHTML=r3SaveLabel(q.id); }
+async function r3SaveNow(){ const q=getQ(); if(!q||q.v!==3)return; const id=q.id, btn=$("r3-save-btn"); if(btn){ btn.disabled=true; btn.textContent="Saving…"; }
+  try{ await r3SaveQuote(true);
+    if(r3SaveSt[id]&&r3SaveSt[id].state==="error") throw new Error("save failed");
+    const j=await sPost({action:"readCosting"}), s=(j.sheets||[]).find(x=>String(x.id)===String(id)), cur=quotes.find(x=>x.id===id)||q;
+    const same=s&&JSON.stringify(s.items||[])===JSON.stringify(cur.items||[])&&String(s.name||"")===String(cur.name||"Untitled costing")&&JSON.stringify(s.quoted||{})===JSON.stringify(cur.quoted||{});
+    if(same){ r3SaveSt[id]={state:"checked",at:new Date()}; setSS("ok","Saved to Google Sheets ✓"); }
+    else if(r3SaveSt[id]&&r3SaveSt[id].state==="pending"){ /* edited again while checking: autosave will follow */ }
+    else { r3SaveSt[id]={state:"error"}; setSS("error","Not in the sheet yet - press Save again"); }
+  }catch(e){ r3SaveSt[id]={state:"error"}; setSS("error","Costing NOT saved - check internet and press Save"); }
+  r3ShowSaveState(); const b=$("r3-save-btn"); if(b){ b.disabled=false; b.textContent="Save"; } }
+window.addEventListener("beforeunload",e=>{ if(Object.values(r3SaveSt).some(s=>s&&/pending|saving|error/.test(s.state))){ e.preventDefault(); e.returnValue=""; } });
 // Wood size units: mm per unit. Costings without a unit are in mm.
 const R3_UNITS={mm:1,in:25.4,ft:304.8}, R3_UNIT_NAMES={mm:"mm",in:"inches",ft:"feet"};
 function r3SetUnit(u){ const q=getQ(); if(!q||!R3_UNITS[u])return; const from=R3_UNITS[q.unit]||1, k=from/R3_UNITS[u], dp=u==="mm"?0:u==="in"?2:3;
@@ -5679,7 +5704,7 @@ function r3ProductCard(q){
     const past=r3PastQuotes(q).slice(0,8);
     body=`<div class="grid-2" style="margin-top:10px">
       <div><label class="lbl">Website product</label><input class="inp-sm" list="r3-products" value="${esc(p?p.name:"")}" placeholder="Type to search the website catalogue" onfocus="this.select()" onchange="r3PickProduct(this.value)"/>
-        <datalist id="r3-products">${(allProducts||[]).map(x=>`<option value="${esc(x.name)}">${x.price?"₹"+Number(x.price).toLocaleString("en-IN")+" ex-GST":""}</option>`).join("")}</datalist></div>
+        <datalist id="r3-products">${(allProducts||[]).filter(x=>x.shopType&&!/\(copy\)/i.test(x.name)).sort((a,b)=>(a.shopType+a.name).localeCompare(b.shopType+b.name)).map(x=>`<option value="${esc(x.name)}">${esc(x.shopType)}${x.price?" · ₹"+Number(x.price).toLocaleString("en-IN")+" ex-GST":" · price on request"}</option>`).join("")}</datalist></div>
       <div><label class="lbl">Size / wood / finish</label>${r3Inp("variant",q.variant,{ph:"e.g. 6 seater, CP Teak (blank = as on website)"})}</div></div>
     ${p?`<div style="margin-top:10px;border:1px solid #E2E8F0;border-radius:10px;padding:12px">
       <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:#64748B"><span>Website price: <b style="color:#1A1A2E">${p.web?rs(p.web):"—"}</b> ex-GST${p.url?` · <a href="${esc(p.url)}" target="_blank" rel="noopener" style="color:#3B5BDB">open</a>`:""}</span><span>Size: <b style="color:#1A1A2E">${esc(q.variant||"as on website")}</b></span></div>
@@ -5829,7 +5854,7 @@ function r3RenderEditor(el,q){
   const r=q.rates||r3GetRates(), c=r3Calc(q), woods=Object.keys(r.woods||{}), roles=Object.keys(r.roles||{});
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
       <button class="back-btn" onclick="r3SaveQuote(true);qBack()">← All costings</button>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:7px 12px;font-size:12px" onclick="r3Copy('${q.id}')">Copy</button><button class="btn-s" style="padding:7px 12px;font-size:12px;color:#C92A2A" onclick="r3Delete('${q.id}')">Delete</button><button class="btn-p" style="padding:7px 12px;font-size:12px" onclick="r3MarkReady()">Send back to lead</button></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span id="r3-save-ind" style="font-size:12px">${r3SaveLabel(q.id)}</span><button id="r3-save-btn" class="btn-p" style="padding:7px 16px;font-size:12px;background:#2B8A3E;border-color:#2B8A3E" onclick="r3SaveNow()">Save</button><button class="btn-s" style="padding:7px 12px;font-size:12px" onclick="r3Copy('${q.id}')">Copy</button><button class="btn-s" style="padding:7px 12px;font-size:12px;color:#C92A2A" onclick="r3Delete('${q.id}')">Delete</button><button class="btn-p" style="padding:7px 12px;font-size:12px" onclick="r3MarkReady()">Send back to lead</button></div></div>
     <datalist id="r3-woods">${woods.map(w=>`<option>${esc(w)}</option>`).join("")}</datalist><datalist id="r3-steps">${R3_STEPS.map(s=>`<option>${esc(s[0])}</option>`).join("")}</datalist><datalist id="r3-mats">${R3_MATERIALS.map(m=>`<option>${esc(m[0])}</option>`).join("")}</datalist>
     <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start" id="r3-ed-grid">
     <div>
