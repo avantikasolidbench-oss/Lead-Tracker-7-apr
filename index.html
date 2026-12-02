@@ -5607,8 +5607,8 @@ function r3SaveQuote(now){
   const woods=[...new Set((q.items||[]).flatMap(it=>(it.parts||[]).map(p=>p.wood)).filter(Boolean))].join(", ");
   const sheet={id:q.id,name:q.name||"Untitled costing",leadRef:q.leadRef||"",woodName:woods,woodPrice:"",wastage:"",multiplier:"",
     totalCft:Math.round(c.items.reduce((a,i)=>a+i.cft*i.qty,0)*1000)/1000,costRef:Math.round(c.full),savedCostRef:p40,notes:q.notes||"",rows:[],createdAt:q.createdAt,grandTotal:p40,costingBy:q.costingBy||"",
-    sheetDataJson:JSON.stringify({v:3,kind:"quote",leadId:q.leadId,unit:q.unit||"mm",ptype:q.ptype||"new",product:q.product||null,variant:q.variant||"",rates:q.rates,items:q.items,quoted:q.quoted||{},notes:q.notes||"",costingBy:q.costingBy||"",savedAt:q.savedAt,createdAt:q.createdAt})};
-  clearTimeout(_qSaveT);
+    sheetDataJson:JSON.stringify({v:3,kind:"quote",leadId:q.leadId,unit:q.unit||"mm",ptype:q.ptype||"new",product:q.product||null,variant:q.variant||"",qb:q.qb||{},rates:q.rates,items:q.items,quoted:q.quoted||{},notes:q.notes||"",costingBy:q.costingBy||"",savedAt:q.savedAt,createdAt:q.createdAt})};
+  clearTimeout(_qSaveT); qbSync(q,now);
   const seq=(r3SaveSeq[q.id]=(r3SaveSeq[q.id]||0)+1); r3SaveSt[q.id]={state:"pending"}; r3ShowSaveState();
   const go=()=>{ r3SaveSt[sheet.id]={state:"saving"}; r3ShowSaveState();
     return sPost({action:"saveCosting",sheet}).then(()=>{ if(r3SaveSeq[sheet.id]===seq){ r3SaveSt[sheet.id]={state:"saved",at:new Date()}; r3ShowSaveState(); } setSS("ok","Costing saved ✓"); })
@@ -5788,8 +5788,8 @@ function r3RenderHome(el){
   const r=r3GetRates();
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
       <div><h2 style="margin:0;font-size:18px">Costing</h2><p style="margin:2px 0 0;font-size:12px;color:#64748B">${esc(r.card||"Rate card")}: wood + hours at ₹${qNum(r.hourRate)}/h all-in + extras, plus ${qNum(r.buffer)}% recovery buffer. Prices at ${(r.margins||[]).join(" / ")}% margin.</p></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenRates()">Rates</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenPriceList()">Price list</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="costMode('old')">Very old costings</button><button class="btn-p" style="padding:8px 14px;font-size:12px" onclick="r3NewQuote()">+ New costing</button></div></div>
-    <div id="r3-rates"></div><div id="r3-pricelist"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenRates()">Rates</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenPriceList()">Price list</button><button class="btn-s" style="padding:8px 12px;font-size:12px;border-color:#8A5A00;color:#8A5A00" onclick="qbOpenView()">Quote Book</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="costMode('old')">Very old costings</button><button class="btn-p" style="padding:8px 14px;font-size:12px" onclick="r3NewQuote()">+ New costing</button></div></div>
+    <div id="r3-rates"></div><div id="r3-pricelist"></div><div id="qb-view"></div>
     <div class="card" style="padding:14px 16px"><div style="font-size:15px;font-weight:800;margin-bottom:2px">Costing queue <span style="font-size:12px;font-weight:600;color:#94A3B8">${queue.length}</span></div>
       <div style="font-size:12px;color:#64748B;margin-bottom:8px">Requests from leads (Costing needed, on the lead). Do them in one sitting; "Send back to lead" posts the prices on the lead.</div>
       ${queue.length?queue.map(l=>{const c=leadExtra(l).costing; const late=c.by&&c.by<today;
@@ -5818,6 +5818,7 @@ function r3RenderHome(el){
             <td style="padding:7px 6px">${st?stagePill(st):""}</td>
             <td style="padding:7px 6px" onclick="event.stopPropagation()"><button class="btn-s" style="padding:4px 9px;font-size:11px" onclick="r3Copy('${x.id}')">Copy</button> <button class="btn-s" title="Delete this costing" style="padding:4px 8px;font-size:11px;color:#C92A2A" onclick="r3Delete('${x.id}')">✕</button></td></tr>`;}).join("")||`<tr><td colspan="9" style="padding:16px;color:#94A3B8;text-align:center">No costings match</td></tr>`}
       </table></div></div>`;
+  if(qbOpen&&qbData) qbRender();
 }
 function r3OpenRates(){
   const el=$("r3-rates"); if(!el)return; if(el.innerHTML){ el.innerHTML=""; return; }
@@ -5900,6 +5901,7 @@ function r3RenderEditor(el,q){
         <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3Row(${i},'freight','add')">+ Freight</button>
       </div>`;}).join("")}
       <button class="btn-s" style="padding:8px 14px" onclick="r3Item('add')">+ Another item</button>
+      ${qbCard(q)}
     </div>
     <div id="r3-summary" class="card" style="position:sticky;top:70px"></div></div>`;
   r3Summary();
@@ -5925,6 +5927,112 @@ function r3Summary(){
       ${qNum((q.quoted||{}).price)?`<div style="font-size:12px;color:#475569;margin-top:4px">Margin at quoted price: <b>${Math.round((1-c.full/qNum(q.quoted.price))*1000)/10}%</b></div>`:""}</div>
     <p style="font-size:11px;color:#94A3B8;margin:10px 0 0">${c.card?"Margin is on the selling price: (full cost + buffer) ÷ (1 − margin), rounded to ₹100. The margin at the quoted price is against full cost, so it includes the buffer.":"Margin is on the selling price: full cost ÷ (1 − margin), rounded to ₹100. Overhead = pool ÷ (baseline − pool) of direct cost. Above the baseline, the real margin is higher."}</p>`;
 }
+
+// ── QUOTE BOOK (2 Dec 2026) ── every price quoted to a client, one row per quote, kept in the
+// "Quote Book" tab of the Google Sheet (backend v8.3: qbRead / qbSave / qbDelete).
+// A costing goes in once it has a category and a quoted price; proformas go in from the proforma script.
+const QB_CATS=["Dining table","Coffee table","Side table","Console","Study table / desk","Bed","Bedside","Chair","Bench","Stool","Sofa","Storage / sideboard","Shelf / bookcase","TV unit","Outdoor","Other"];
+const QB_TYPES=["Standard","Standard design, custom size","Custom"];
+const QB_STYLES=["Live edge","Straight edge","Round","Oval","Carved","Cane / weave","Upholstered"];
+let qbData=null, qbLoaded=0, qbOpen=false, qbF={cat:"",q:"",type:"",style:""}, qbSyncT={}, qbSt={};
+async function qbLoad(force){ if(!force&&qbData&&Date.now()-qbLoaded<20000) return qbData;
+  try{ const j=await sPost({action:"qbRead"}); if(j&&j.quotes){ qbData=j.quotes; qbLoaded=Date.now(); } else if(j&&j.error) throw new Error(j.error); }
+  catch(e){ console.error(e); if(!qbData) qbData=null; throw e; }
+  return qbData; }
+const qbFt=v=>{ const n=qNum(v); return n?String(+n.toFixed(2)):""; };
+function qbAutoProduct(q){ const b=q.qb||{}, it=(q.items||[])[0]||{}; return String(b.product||(q.product?q.product.name:"")||it.name||q.name||"").trim(); }
+function qbSizeLabel(l,w,h){ const a=[qbFt(l),qbFt(w)].filter(Boolean); if(!a.length) return ""; return a.join(" x ")+(qbFt(h)?" x "+qbFt(h):"")+" ft"; }
+function qbPieces(q){ return (q.items||[]).reduce((a,it)=>a+Math.max(1,qNum(it.qty)||1),0)||1; }
+// Quote Book entry for a costing (null until it has a category and a price)
+function qbFromCosting(q){ const b=q.qb||{}, it=(q.items||[])[0]||{};
+  const quoted=qNum((q.quoted||{}).price), price=qNum(b.price)||((q.items||[]).length===1&&quoted?Math.round(quoted/qbPieces(q)):0);
+  if(!b.category||!(price>0)) return null;
+  const L=b.l!==undefined&&b.l!==""?b.l:it.lenFt, W=b.w!==undefined&&b.w!==""?b.w:it.widFt, area=qNum(L)*qNum(W);
+  const woods=[...new Set((q.items||[]).flatMap(x=>(x.parts||[]).map(p=>p.wood)).filter(Boolean))].join(", ");
+  return {id:"C-"+q.id,date:String(b.date||q.savedAt||q.createdAt||todayStr()).slice(0,10),category:b.category,style:b.style||"",
+    product:qbAutoProduct(q),variant:q.variant||"",
+    l:qNum(L)?Math.round(qNum(L)*304.8):"",w:qNum(W)?Math.round(qNum(W)*304.8):"",h:qNum(b.h)?Math.round(qNum(b.h)*304.8):"",
+    sizeFt:qbSizeLabel(L,W,b.h),wood:woods,type:b.type||((q.ptype||"new")==="existing"?"Standard":"Custom"),
+    price,perSqft:area?Math.round(price/area):"",client:q.leadRef||"",leadId:q.leadId||"",source:"Costing",refNo:q.id,by:q.costingBy||getMe()||"",status:"",notes:b.notes||""}; }
+function qbSync(q,now){ if(!q||q.v!==3) return; const e=qbFromCosting(q); clearTimeout(qbSyncT[q.id]);
+  const go=async()=>{ qbSt[q.id]="saving"; qbShowSt(q);
+    try{ const j=await sPost({action:"qbSave",quote:e}); if(!j||j.error||!j.saved) throw new Error((j&&j.error)||"not saved");
+      qbSt[q.id]="saved"; q.qb=Object.assign({},q.qb||{},{inBook:true}); qSave(); if(qbData){ const i=qbData.findIndex(x=>x.id===e.id); if(i<0) qbData.push(e); else qbData[i]=e; } }
+    catch(err){ qbSt[q.id]="error"; console.error(err); }
+    qbShowSt(q); };
+  if(!e){ // took the category or price away: take it out of the book again
+    if(q.qb&&q.qb.inBook){ q.qb.inBook=false; sPost({action:"qbDelete",id:"C-"+q.id}).catch(()=>{}); if(qbData) qbData=qbData.filter(x=>x.id!=="C-"+q.id); }
+    qbSt[q.id]=""; qbShowSt(q); return; }
+  if(now) return go(); qbSt[q.id]="pending"; qbShowSt(q); qbSyncT[q.id]=setTimeout(go,1500); }
+function qbStLabel(q){ const s=qbSt[q.id], e=qbFromCosting(q);
+  if(!e) return `<span style="color:#94A3B8">Goes in the Quote Book once it has a category and a quoted price.</span>`;
+  if(s==="pending"||s==="saving") return `<span style="color:#B7791F">● Updating Quote Book…</span>`;
+  if(s==="error") return `<span style="color:#C92A2A;font-weight:700">✕ Not in the Quote Book - <a href="#" onclick="qbSync(getQ(),true);return false" style="color:#C92A2A">try again</a> (is backend v8.3 deployed?)</span>`;
+  if(s==="saved"||(q.qb&&q.qb.inBook)) return `<span style="color:#2B8A3E">✓ In the Quote Book: ${esc(e.product||e.category)}${e.style?" · "+esc(e.style):""}${e.sizeFt?" · "+esc(e.sizeFt):""}${e.client?" · "+esc(e.client):""} · ${esc(e.type)} · ${rs(e.price)} per piece</span>`;
+  return `<span style="color:#B7791F">Ready for the Quote Book</span>`; }
+function qbShowSt(q){ const el=$("qb-st"); if(el&&getQ()===q) el.innerHTML=qbStLabel(q); }
+function qbSetField(k,v){ const q=getQ(); if(!q) return; q.qb=Object.assign({},q.qb||{},{[k]:v}); r3SaveQuote(false); }
+function qbCard(q){ const b=q.qb||{}, it=(q.items||[])[0]||{}, quoted=qNum((q.quoted||{}).price), pcs=qbPieces(q);
+  const autoPrice=(q.items||[]).length===1&&quoted?Math.round(quoted/pcs):0, defType=(q.ptype||"new")==="existing"?"Standard":"Custom";
+  const cats=[...new Set(QB_CATS.concat((qbData||[]).map(x=>x.category).filter(Boolean)))];
+  return `<div class="card" style="border-left:4px solid #8A5A00"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline"><span style="font-size:13px;font-weight:800">Quote Book</span><span style="font-size:11px;color:#94A3B8">so everyone can see what we quote for each product and size</span></div>
+    <div class="grid-3" style="margin-top:8px">
+      <div><label class="lbl">Category</label><input class="inp-sm" list="qb-cats" value="${esc(b.category||"")}" placeholder="e.g. Dining table" onfocus="this.select()" onchange="qbSetField('category',this.value.trim())"/><datalist id="qb-cats">${cats.map(c=>`<option value="${esc(c)}">`).join("")}</datalist></div>
+      <div><label class="lbl">Style</label><input class="inp-sm" list="qb-styles" value="${esc(b.style||"")}" placeholder="e.g. Live edge, Straight edge" onfocus="this.select()" onchange="qbSetField('style',this.value.trim())"/><datalist id="qb-styles">${[...new Set(QB_STYLES.concat((qbData||[]).map(x=>x.style).filter(Boolean)))].map(c=>`<option value="${esc(c)}">`).join("")}</datalist></div>
+      <div><label class="lbl">Standard or custom</label><select class="inp-sm" onchange="qbSetField('type',this.value)">${QB_TYPES.map(t=>`<option${(b.type||defType)===t?" selected":""}>${t}</option>`).join("")}</select></div></div>
+    <div class="grid-3" style="margin-top:8px">
+      <div style="grid-column:span 2"><label class="lbl">Product name</label><input class="inp-sm" list="qb-prods" value="${esc(b.product||"")}" placeholder="${esc(qbAutoProduct(Object.assign({},q,{qb:{}}))||"e.g. Rhine dining table")}" onchange="qbSetField('product',this.value.trim())"/><datalist id="qb-prods">${[...new Set((qbData||[]).map(x=>x.product).filter(Boolean))].sort().map(c=>`<option value="${esc(c)}">`).join("")}</datalist></div>
+      <div><label class="lbl">Price per piece ₹ ex-GST</label><input class="inp-sm" type="number" value="${esc(b.price||"")}" placeholder="${autoPrice?autoPrice+" (from quoted price)":"quoted price per piece"}" onchange="qbSetField('price',this.value)"/></div></div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,90px)) 1fr;gap:8px;margin-top:8px;align-items:end">
+      <div><label class="lbl">Length ft</label><input class="inp-sm" type="number" value="${esc(b.l!==undefined&&b.l!==""?b.l:"")}" placeholder="${esc(it.lenFt||"")}" onchange="qbSetField('l',this.value)"/></div>
+      <div><label class="lbl">Width ft</label><input class="inp-sm" type="number" value="${esc(b.w!==undefined&&b.w!==""?b.w:"")}" placeholder="${esc(it.widFt||"")}" onchange="qbSetField('w',this.value)"/></div>
+      <div><label class="lbl">Height ft</label><input class="inp-sm" type="number" value="${esc(b.h||"")}" placeholder="optional" onchange="qbSetField('h',this.value)"/></div>
+      <div><label class="lbl">Note</label><input class="inp-sm" value="${esc(b.notes||"")}" placeholder="e.g. with 2 benches, inlay top" onchange="qbSetField('notes',this.value)"/></div></div>
+    <div style="font-size:11px;color:#94A3B8;margin-top:6px">Client: ${q.leadRef?esc(q.leadRef):"pick the lead at the top"}</div>
+    <div id="qb-st" style="font-size:12px;margin-top:4px">${qbStLabel(q)}</div></div>`; }
+// ── Quote book view ──
+function qbOpenView(){ qbOpen=!qbOpen; const el=$("qb-view"); if(!el) return; if(!qbOpen){ el.innerHTML=""; return; }
+  el.innerHTML=`<div class="card" style="font-size:13px;color:#64748B">Loading the Quote Book…</div>`;
+  qbLoad(true).then(()=>qbRender()).catch(e=>{ el.innerHTML=`<div class="card" style="font-size:13px;color:#C92A2A">Couldn't read the Quote Book (${esc(e.message||e)}). The backend needs v8.3 deployed.</div>`; }); }
+const qbMedian=a=>{ const s=a.slice().sort((x,y)=>x-y), n=s.length; return n?(n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2):0; };
+function qbWon(x){ const l=x.leadId?leads.find(l=>String(l.id)===String(x.leadId)):null; return l?(l.stage||l.status)==="Won":String(x.status||"").toLowerCase()==="won"; }
+function qbRows(){ const f=qbF.q.toLowerCase();
+  return (qbData||[]).filter(x=>(!qbF.cat||x.category===qbF.cat)&&(!qbF.style||x.style===qbF.style)&&(!qbF.type||x.type===qbF.type)&&(!f||[x.product,x.style,x.variant,x.client,x.wood,x.sizeFt,x.notes,x.refNo].join(" ").toLowerCase().includes(f))); }
+function qbRender(){ const el=$("qb-view"); if(!el) return; const rows=qbRows(), all=qbData||[];
+  const cats=[...new Set(all.map(x=>x.category).filter(Boolean))].sort(), styles=[...new Set(all.map(x=>x.style).filter(Boolean))].sort();
+  const pl=r3PL(), d=x=>x?new Date(String(x).slice(0,10)+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"2-digit"}):"";
+  // one line per product + size + style + standard/custom, inside each category
+  const groups={}; rows.forEach(x=>{ const k=[x.category||"Other",x.product||"(no product name)",x.sizeFt||"size not given",x.style||"",x.type||""].join("|"); (groups[k]=groups[k]||[]).push(x); });
+  const byCat={}; Object.keys(groups).forEach(k=>{ const c=k.split("|")[0]; (byCat[c]=byCat[c]||[]).push(k); });
+  const sizeNum=s=>{ const m=String(s).match(/[\d.]+/g)||[]; return (parseFloat(m[0])||999)*100+(parseFloat(m[1])||0); };
+  const typeCol=t=>t==="Standard"?"#2B8A3E":t==="Custom"?"#7048E8":"#B7791F";
+  const th=(t,r)=>`<th style="padding:4px 6px${r?";text-align:right":""}">${t}</th>`;
+  el.innerHTML=`<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
+      <div><div style="font-weight:800">Quote Book</div><p style="font-size:12px;color:#64748B;margin:2px 0 0">Every price quoted, ex-GST per piece, from costings and proformas. Kept in the "Quote Book" tab of the Google Sheet. Click a line to see each quote.</p></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><select class="inp-sm" style="width:auto" onchange="qbF.cat=this.value;qbRender()"><option value="">All categories</option>${cats.map(c=>`<option${c===qbF.cat?" selected":""}>${esc(c)}</option>`).join("")}</select>
+        <select class="inp-sm" style="width:auto" onchange="qbF.style=this.value;qbRender()"><option value="">All styles</option>${styles.map(c=>`<option${c===qbF.style?" selected":""}>${esc(c)}</option>`).join("")}</select>
+        <select class="inp-sm" style="width:auto" onchange="qbF.type=this.value;qbRender()"><option value="">Standard and custom</option>${QB_TYPES.map(t=>`<option${t===qbF.type?" selected":""}>${t}</option>`).join("")}</select>
+        <input id="qb-search" class="inp-sm" style="width:160px" placeholder="Search product, client" value="${esc(qbF.q)}" oninput="qbF.q=this.value;qbRender();const i=$('qb-search');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}"/>
+        <button class="btn-s" style="padding:6px 10px;font-size:12px" onclick="qbDownload()">Download</button></div></div>
+    ${!rows.length?`<p style="font-size:13px;color:#94A3B8;margin-top:10px">${all.length?"Nothing matches.":"No quotes yet. Give a costing a category and a quoted price, or send a proforma, and it appears here."}</p>`:
+    Object.keys(byCat).sort().map(c=>`<div style="margin-top:14px"><div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#8A5A00">${esc(c)} <span style="color:#94A3B8;font-weight:600">${byCat[c].reduce((a,k)=>a+groups[k].length,0)}</span></div>
+      <div style="overflow-x:auto"><table style="width:100%;min-width:860px;border-collapse:collapse;font-size:13px;margin-top:4px"><tr style="text-align:left;font-size:10px;color:#94A3B8;text-transform:uppercase">${th("Product")}${th("Size")}${th("Style")}${th("Type")}${th("Quotes",1)}${th("Typical",1)}${th("Range",1)}${th("₹/sq ft",1)}${th("Last quoted")}${th("Clients")}</tr>
+      ${byCat[c].sort((a,b)=>{ const A=a.split("|"),B=b.split("|"); return A[1].localeCompare(B[1])||sizeNum(A[2])-sizeNum(B[2])||A[3].localeCompare(B[3]); }).map(k=>{ const g=groups[k].slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))), [,prod,size,style,type]=k.split("|");
+        const pr=g.map(x=>qNum(x.price)).filter(Boolean), ps=g.map(x=>qNum(x.perSqft)).filter(Boolean), last=g[0], won=g.filter(qbWon).length, gid="qbg-"+btoa(unescape(encodeURIComponent(k))).replace(/[^A-Za-z0-9]/g,"");
+        const clients=[...new Set(g.map(x=>x.client).filter(Boolean))];
+        return `<tr style="border-top:1px solid #F1F5F9;cursor:pointer" onclick="const r=document.getElementById('${gid}');if(r)r.style.display=r.style.display==='none'?'':'none'">
+          <td style="padding:6px;font-weight:700">${esc(prod)}</td><td style="padding:6px;white-space:nowrap">${esc(size)}</td>
+          <td style="padding:6px">${style?`<span style="font-size:11px;font-weight:700;color:#8A5A00;background:#FFF4E6;border-radius:4px;padding:1px 6px;white-space:nowrap">${esc(style)}</span>`:""}</td>
+          <td style="padding:6px"><span style="font-size:11px;font-weight:700;color:${typeCol(type)}">${esc(type)}</span></td>
+          <td style="padding:6px;text-align:right">${g.length}${won?`<span style="font-size:11px;color:#2B8A3E"> · ${won} won</span>`:""}</td>
+          <td style="padding:6px;text-align:right;font-weight:800">${rs(qbMedian(pr))}</td><td style="padding:6px;text-align:right;color:#64748B;font-size:12px;white-space:nowrap">${pr.length>1?rs(Math.min(...pr))+" – "+rs(Math.max(...pr)):"—"}</td>
+          <td style="padding:6px;text-align:right;color:#64748B;font-size:12px">${ps.length?rs(qbMedian(ps)):"—"}</td><td style="padding:6px;font-size:12px;color:#475569;white-space:nowrap">${rs(last.price)} · ${d(last.date)}</td>
+          <td style="padding:6px;font-size:12px;color:#475569">${esc(clients.slice(0,3).join(", "))}${clients.length>3?` +${clients.length-3}`:""}</td></tr>
+        <tr id="${gid}" style="display:none"><td colspan="10" style="padding:0 6px 8px 18px;font-size:12px;color:#475569">${g.map(x=>{ const pe=Object.values(pl).find(p=>p.product===x.product&&(p.variant||"")===(x.variant||"")); return `<div style="padding:3px 0;border-bottom:1px dashed #F1F5F9">${d(x.date)} · <b>${rs(x.price)}</b> · <b>${esc(x.client||"no client")}</b>${qbWon(x)?' <span style="color:#2B8A3E;font-weight:700">won</span>':""} · ${esc(x.product||"")}${x.variant?" · "+esc(x.variant):""}${x.wood?" · "+esc(x.wood):""} · <span style="color:#94A3B8">${esc(x.source||"")}${x.refNo&&x.source!=="Costing"?" "+esc(x.refNo):""}${x.by?" · "+esc(x.by):""}${x.notes?" · "+esc(x.notes):""}</span>${pe?` · <span style="color:#2B8A3E">standard rate ${rs(pe.rate)}</span>`:""}${x.source==="Costing"&&quotes.find(q=>"C-"+q.id===x.id)?` · <a href="#" onclick="qOpen('${esc(String(x.id).slice(2))}');return false" style="color:#3B5BDB">open costing</a>`:""}</div>`; }).join("")}</td></tr>`; }).join("")}</table></div></div>`).join("")}</div>`; }
+function qbDownload(){ const rows=qbRows(), H=["Date","Category","Style","Product","Variant / Size","Size (ft)","Length (mm)","Width (mm)","Height (mm)","Wood","Type","Price ex-GST (Rs)","Rs per sq ft","Client","Won","Source","Ref No","Quoted By","Notes"];
+  const v=x=>[x.date,x.category,x.style,x.product,x.variant,x.sizeFt,x.l,x.w,x.h,x.wood,x.type,x.price,x.perSqft,x.client,qbWon(x)?"Yes":"",x.source,x.refNo,x.by,x.notes];
+  const csv="﻿"+[H].concat(rows.map(v)).map(r=>r.map(c=>{ const s=String(c==null?"":c); return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s; }).join(",")).join("\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})); a.download=`Solid Bench Quote Book ${todayStr()}.csv`; a.click(); URL.revokeObjectURL(a.href); }
 
 // ── ANALYTICS ───────────────────────────────────────────────────
 let r3AnPeriod="fy";
