@@ -152,6 +152,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
 .stage-suggest p{font-size:12px;font-weight:700;color:#3730A3;margin-bottom:8px}
 .suggest-task{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #C7D2FE;border-radius:8px;padding:4px 10px;font-size:12px;margin:3px 4px 3px 0;cursor:pointer}
 .suggest-task:hover{background:#EEF2FF}
+.r3-auto::placeholder{color:#1A1A2E;opacity:1}
 </style>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
 <style id="inv-css">
@@ -2554,7 +2555,12 @@ const QUOTE_STEPS=["Cutting","Planing","Final sizing","Carpentry","Joinery","Fit
 const QUOTE_MATERIALS=[["Rubio polish (ml)",15],["D-nuts",25],["Castor wheels (set of 4)",1000],["Laser etching",1750],["Glue, sandpaper, screws",400],["Packing",1200]];
 let quotes=[], activeQuote=null, _costMode="new";
 const qLoad=()=>{try{const d=localStorage.getItem("quotes-v1");if(d)quotes=JSON.parse(d);}catch(e){}};
-const qSave=()=>{try{localStorage.setItem("quotes-v1",JSON.stringify(quotes));}catch(e){}};
+// Several tabs share this store (3 Dec 2026): keep the newer copy of each costing, so one tab can't undo another's.
+const qDeleted=new Set();
+const qSave=()=>{try{ let st=[]; try{ st=JSON.parse(localStorage.getItem("quotes-v1")||"[]"); }catch(e){}
+  const by=new Map(st.map(x=>[String(x.id),x])), seen=new Set(), out=quotes.map(q=>{ const k=String(q.id), o=by.get(k); seen.add(k); return o&&String(o.savedAt||"")>String(q.savedAt||"")?o:q; });
+  st.forEach(x=>{ const k=String(x.id); if(!seen.has(k)&&!qDeleted.has(k)) out.push(x); });
+  localStorage.setItem("quotes-v1",JSON.stringify(out)); }catch(e){}};
 qLoad();
 function quoteRates(){ const r=quotes.find(q=>q.kind==="rates"); return Object.assign({},QUOTE_DEFAULT_RATES,r?r.rates:{},{woods:Object.assign({},QUOTE_DEFAULT_RATES.woods,(r&&r.rates&&r.rates.woods)||{})}); }
 // Pull new-format costings out of the loaded costing list (backend returns both kinds).
@@ -5538,7 +5544,7 @@ const R3_DEFAULT_RATES={
   basis:{workshopPay:596000, otherSalaries:523000, running:807000, depreciation:57000, paidHours:6040, productive:65},
   hourRate:505, buffer:10,
   woods:{"CP Teak":{rate:6500,waste:20},"White Oak":{rate:3850,waste:40},"Rosewood (sheesham)":{rate:2700,waste:20},"White Ash":{rate:2250,waste:25},"Agar":{rate:2325,waste:25},"Sal":{rate:2600,waste:10},"Eucalyptus":{rate:2000,waste:25}},
-  ply:{"White ply 6 mm":{rate:22,src:"Xpertpack bill 29 Oct 2026"},"White ply 12 mm":{rate:43,src:"Xpertpack bill 29 Oct 2026"},"White ply 15 mm":{rate:45,src:"Xpertpack bill 29 Oct 2026"},"Birch ply 16 mm":{rate:151,src:"Raj Kamal bill 29 Sep 2026"},"MDF 3.3 mm":{rate:11,src:"Raj Kamal bill 16 Jul 2026"},"Birch ply 4 mm":{rate:46,src:"old rate sheet, check"},"Birch ply 6 mm":{rate:60,src:"old rate sheet, check"},"Birch ply 9 mm":{rate:75,src:"old rate sheet, check"},"Birch ply 12 mm":{rate:85,src:"old rate sheet, check"},"Birch ply 18 mm":{rate:115,src:"old rate sheet, check"},"Birch ply 24 mm":{rate:180,src:"old rate sheet, check"},"MDF 7 mm":{rate:33,src:"old rate sheet, check"},"MDF 9 mm":{rate:39,src:"old rate sheet, check"},"MDF 12 mm":{rate:55,src:"old rate sheet, check"},"MDF 16 mm":{rate:66,src:"old rate sheet, check"},"MDF 18 mm":{rate:78,src:"old rate sheet, check"},"MDF 24 mm":{rate:95,src:"old rate sheet, check"},"HDMR 25 mm":{rate:105,src:"old rate sheet, check"},"Flexi ply 12 mm":{rate:65,src:"old rate sheet, check"}},
+  ply:{"White ply 6 mm":{rate:22,src:"Xpertpack bill 29 Oct 2026"},"White ply 12 mm":{rate:43,src:"Xpertpack bill 29 Oct 2026"},"White ply 15 mm":{rate:45,src:"Xpertpack bill 29 Oct 2026"},"BWP ply Century gurjan 6 mm":{rate:70,src:"IndiaMart, Century Architect, 3 Dec 2026, check"},"BWP ply Century gurjan 9 mm":{rate:88,src:"IndiaMart, Century Architect, 3 Dec 2026, check"},"BWP ply Century gurjan 12 mm":{rate:102,src:"IndiaMart, Century Architect, 3 Dec 2026, check"},"BWP ply Century gurjan 16 mm":{rate:135,src:"IndiaMart, Century Architect, 3 Dec 2026, check"},"BWP ply Century gurjan 19 mm":{rate:150,src:"IndiaMart, Century Architect, 3 Dec 2026, check"},"Birch ply 16 mm":{rate:151,src:"Raj Kamal bill 29 Sep 2026"},"MDF 3.3 mm":{rate:11,src:"Raj Kamal bill 16 Jul 2026"},"Birch ply 4 mm":{rate:46,src:"old rate sheet, check"},"Birch ply 6 mm":{rate:60,src:"old rate sheet, check"},"Birch ply 9 mm":{rate:75,src:"old rate sheet, check"},"Birch ply 12 mm":{rate:85,src:"old rate sheet, check"},"Birch ply 18 mm":{rate:115,src:"old rate sheet, check"},"Birch ply 24 mm":{rate:180,src:"old rate sheet, check"},"MDF 7 mm":{rate:33,src:"old rate sheet, check"},"MDF 9 mm":{rate:39,src:"old rate sheet, check"},"MDF 12 mm":{rate:55,src:"old rate sheet, check"},"MDF 16 mm":{rate:66,src:"old rate sheet, check"},"MDF 18 mm":{rate:78,src:"old rate sheet, check"},"MDF 24 mm":{rate:95,src:"old rate sheet, check"},"HDMR 25 mm":{rate:105,src:"old rate sheet, check"},"Flexi ply 12 mm":{rate:65,src:"old rate sheet, check"}},
   roles:{"Carpenter":106,"Helper":76},
   pool:1303471, baseline:2500000, margins:[35,40,45,50],
   asOf:"Aug-Oct 2026 averages: workshop pay Rs 5.96 L and paid hours 6,040 from the salary sheets; office + management Rs 4.58 L + Sneha Rs 0.65 L; other running costs Rs 8.07 L (FY25-26 ex-freight / 12, to be replaced by the Tally figures); depreciation + finance Rs 0.57 L; 65% of paid hours go into jobs; wood = Aug-Oct bill averages"
@@ -5563,8 +5569,23 @@ const PLY_SHEETS={"8x4":32,"7x4":28,"6x4":24,"8x3":24,"7x3":21,"6x3":18,"10x4":4
 function plyRates(r){ return (r&&r.ply)||r3GetRates().ply||{}; }
 function plyCalc(p,r,uf){ const cust=p.size==="custom", d=plyRates(r)[p.ply]||{}, waste=p.waste!==undefined&&p.waste!==""?qNum(p.waste):(cust?PLY_WASTE:0), rate=p.rate!==undefined&&p.rate!==""?qNum(p.rate):qNum(d.rate), one=cust?qNum(p.l)*qNum(p.w)*uf*uf/92903.04:(PLY_SHEETS[p.size]||0), sqft=one*qNum(p.q);
   return {one,sqft,buy:sqft*(1+waste/100),cost:sqft*(1+waste/100)*rate,waste,rate,src:d.src||""}; }
+// Find the board on the rate card for a written material and thickness (3 Dec 2026). Says so when it is not an exact match.
+function plyIs(wood,part){ return /\bbwp\b|\bbwr\b|marine|\bply|plywood|\bmdf\b|\bhdmr\b|\bhdf\b|\bbirch\b|particle ?board|block ?board|\bflexi/i.test(String(wood||""))||/\b(ply|plywood|mdf|hdmr|hdf)\b/i.test(String(part||"")); }
+function plyMatch(text,mm,r){ const n=String(text||"").toLowerCase(), all=plyRates(r), kind=/mdf/.test(n)?"MDF":/hdmr|hdf/.test(n)?"HDMR":/birch/.test(n)?"Birch ply":/flexi/.test(n)?"Flexi ply":/\bbwp\b|marine|g[ua]rjan|century/.test(n)?"BWP ply":"White ply", full=(String(text||"Plywood").trim()||"Plywood").replace(/\s*\d+(\.\d+)?\s*mm\b/i,"")+(mm?" "+(+mm.toFixed(1))+" mm":"");
+  const own=Object.keys(all).find(k=>k.toLowerCase()===full.toLowerCase()); if(own) return {ply:own,note:""};
+  if(/particle|block ?board/.test(n)) return {ply:full,note:"No rate yet for "+full+". Type the rate"};
+  const opts=Object.keys(all).filter(k=>k.toLowerCase().startsWith(kind.toLowerCase())&&qNum(all[k].rate)>0).map(k=>({k,t:parseFloat((k.match(/([\d.]+)\s*mm/i)||[])[1])})).filter(x=>x.t).sort((a,b)=>Math.abs(a.t-mm)-Math.abs(b.t-mm)||b.t-a.t), hit=opts[0];
+  if(!mm||!hit||Math.abs(hit.t-mm)>2) return {ply:full,note:"No rate yet for "+full+". Type the rate"};
+  const notes=[]; if(/\bbwr\b/.test(n)||(/\bbwp\b|marine/.test(n)&&!/^BWP/.test(hit.k))) notes.push("cut list says "+full+", priced as "+hit.k); else if(Math.abs(hit.t-mm)>.4) notes.push(full+" priced as "+hit.k);
+  return {ply:hit.k,note:notes.length?notes[0]+", please check":""}; }
+function plySnap(q){ if(!q.rates) return; q.rates.ply=q.rates.ply||{}; Object.entries(r3GetRates().ply||{}).forEach(([k,v])=>{ if(!q.rates.ply[k]) q.rates.ply[k]=Object.assign({},v); }); }
+// Plywood rows that landed in Wood (from a cut list read before 3 Dec): move them across.
+function plyMoveParts(i){ const q=getQ(); if(!q)return; const it=q.items[i], k=R3_UNITS[q.unit]||1; plySnap(q); it.ply=it.ply||[];
+  it.ply=it.ply.filter(p=>!(p.size!=="custom"&&!p.part&&String(p.q)==="1"&&p.ply==="White ply 12 mm"&&!p.rate&&!p.waste));
+  it.parts.filter(p=>plyIs(p.wood,p.part)).forEach(p=>{ const m=plyMatch(p.wood,qNum(p.t)*k,q.rates); it.ply.push({part:p.part,ply:m.ply,note:m.note,size:"custom",l:p.l,w:p.w,q:p.q,waste:p.waste||"",rate:p.rate||""}); });
+  it.parts=it.parts.filter(p=>!plyIs(p.wood,p.part)); if(!it.parts.length) it.parts.push({part:"",wood:"CP Teak",l:"",w:"",t:"",q:1,waste:"",rate:""}); r3SaveQuote(false); renderCosting(); }
 let r3Rates=null, r3Pulled=false;
-function r3GetRates(){ if(r3Rates) return r3Rates; const r=quotes.find(q=>q.id===R3_RATES_ID); r3Rates=JSON.parse(JSON.stringify(Object.assign({},R3_DEFAULT_RATES,r&&r.rates?r.rates:{}))); return r3Rates; }
+function r3GetRates(){ if(r3Rates) return r3Rates; const r=quotes.find(q=>q.id===R3_RATES_ID); r3Rates=JSON.parse(JSON.stringify(Object.assign({},R3_DEFAULT_RATES,r&&r.rates?r.rates:{}))); if(r3Rates.ply&&!Object.keys(r3Rates.ply).some(k=>/^BWP/.test(k))) Object.entries(R3_DEFAULT_RATES.ply).forEach(([k,v])=>{ if(/^BWP/.test(k)) r3Rates.ply[k]=Object.assign({},v); }); return r3Rates; }
 function rcHourRate(b){ if(!b) return 0; const hrs=qNum(b.paidHours)*qNum(b.productive)/100; return hrs>0?Math.round((qNum(b.workshopPay)+qNum(b.otherSalaries)+qNum(b.running)+qNum(b.depreciation))/hrs):0; }
 const ovhPct=r=>{ const p=qNum(r.pool), b=qNum(r.baseline); return b>p&&p>0?p/(b-p):0; };
 function r3Calc(q){
@@ -5660,7 +5681,7 @@ function r3Set(path,val,redraw){
   if(redraw) setTimeout(()=>{ const a=document.activeElement, p=a&&a.dataset?a.dataset.path:""; renderCosting(); if(p){ const e=document.querySelector(`[data-path="${p}"]`); if(e) e.focus(); } },0);
 }
 function r3Row(i,kind,act,j){ const q=getQ(); if(!q)return; const it=q.items[i];
-  if(act==="add"){ if(kind==="parts") it.parts.push({part:"",wood:(it.parts[it.parts.length-1]||{}).wood||"CP Teak",l:"",w:"",t:"",q:1,waste:"",rate:""}); if(kind==="hours") it.hours.push({step:"",role:"Carpenter",h:""}); if(kind==="materials") it.materials.push({item:"",qty:"",unit:"nos",rate:""}); if(kind==="stone") (it.stone=it.stone||[]).push({stone:"",l:"",w:"",t:"",cost:""}); if(kind==="ply"){ if(q.rates&&!q.rates.ply) q.rates.ply=JSON.parse(JSON.stringify(r3GetRates().ply||{})); const a=it.ply=it.ply||[], z=a[a.length-1]||{}; a.push({ply:z.ply||"White ply 12 mm",size:z.size||"8x4",l:"",w:"",q:1,waste:"",rate:""}); } if(kind==="freight") (it.freight=it.freight||[]).push({what:"",trips:"",rate:""}); }
+  if(act==="add"){ if(kind==="parts") it.parts.push({part:"",wood:(it.parts[it.parts.length-1]||{}).wood||"CP Teak",l:"",w:"",t:"",q:1,waste:"",rate:""}); if(kind==="hours") it.hours.push({step:"",role:"Carpenter",h:""}); if(kind==="materials") it.materials.push({item:"",qty:"",unit:"nos",rate:""}); if(kind==="stone") (it.stone=it.stone||[]).push({stone:"",l:"",w:"",t:"",cost:""}); if(kind==="ply"){ plySnap(q); const a=it.ply=it.ply||[], z=a[a.length-1]||{}; a.push({part:"",ply:z.ply||"White ply 12 mm",size:z.size||"8x4",l:"",w:"",q:1,waste:"",rate:""}); } if(kind==="freight") (it.freight=it.freight||[]).push({what:"",trips:"",rate:""}); }
   if(act==="del") it[kind].splice(j,1);
   r3SaveQuote(false); renderCosting(); }
 // ---- Cut list reader (2 Dec 2026): picture, PDF or pasted text -> wood rows, checked before they are added ----
@@ -5693,25 +5714,31 @@ function clGot(c){ const s=clS,q=getQ(); if(!c||!Array.isArray(c.rows)||!c.rows.
   s.c=c; s.unit=CL_UNIT[c.unit]?c.unit:(q.unit||"mm"); s.unitGuess=!CL_UNIT[c.unit]; s.allow={l:"",w:"",t:""}; s.per="piece";
   s.mode=it.parts.some(p=>qNum(p.l)||qNum(p.w)||qNum(p.t))?"add":"replace";
   const n=v=>Number(v)>0?Number(v):"";
-  s.rows=c.rows.map(r=>({on:r.kind==="wood",piece:r.piece||"",part:r.part||"",wood:clWood(r.wood,woods,dflt),l:n(r.length),w:n(r.width),t:n(r.thick),q:n(r.qty),kind:r.kind,note:r.note||""}));
-  s.step="check"; clDraw(); }
+  s.rows=c.rows.map(r=>({to:plyIs(r.wood,r.part)?"ply":"wood",raw:r.wood||"",on:r.kind==="wood"||plyIs(r.wood,r.part),piece:r.piece||"",part:r.part||"",wood:clWood(r.wood,woods,dflt),l:n(r.length),w:n(r.width),t:n(r.thick),q:n(r.qty),kind:r.kind,note:r.note||""}));
+  s.rows.forEach(r=>{ if(r.to==="ply") clPly(r); }); s.step="check"; clDraw(); }
+function clPly(r){ plySnap(getQ()); const m=plyMatch(r.raw||"",qNum(r.t)*CL_UNIT[clS.unit],getQ().rates); r.ply=m.ply; r.pnote=m.note; }
+function clTo(j,v){ const r=clS.rows[j]; r.to=v; r.on=true; if(v==="ply") clPly(r); clDraw(); }
+function clSq(r){ const u=CL_UNIT[clS.unit]; return qNum(r.l)*u*qNum(r.w)*u*clQ(r)/92903.04; }
 function clMm(r){ const u=CL_UNIT[clS.unit], a=clS.allow; return {l:qNum(r.l)*u+qNum(a.l),w:qNum(r.w)*u+qNum(a.w),t:qNum(r.t)*u+qNum(a.t)}; }
 function clQ(r){ const q=getQ(), n=Math.max(1,qNum(q.items[clS.i].qty)||1); return clS.per==="order"?qNum(r.q)/n:qNum(r.q); }
 function clCft(r){ const m=clMm(r); return m.l*m.w*m.t*clQ(r)/MM3_PER_CFT; }
-function clFlags(r){ const f=[],m=clMm(r),bad=[]; [["l","length"],["w","width"],["t","thickness"],["q","qty"]].forEach(([k,n])=>{ if(!(qNum(r[k])>0)) bad.push(n); });
+function clFlags(r){ if(r.to==="ply"){ const f=[], bad=["l","w","q"].filter(k=>!(qNum(r[k])>0)).map(k=>({l:"length",w:"width",q:"qty"})[k]); if(bad.length) f.push("Missing "+bad.join(", ")); if(r.pnote) f.push(r.pnote); else if(!qNum((plyRates(getQ().rates)[r.ply]||{}).rate)) f.push("No rate yet: type it after filling"); return f; }
+  const f=[],m=clMm(r),bad=[]; [["l","length"],["w","width"],["t","thickness"],["q","qty"]].forEach(([k,n])=>{ if(!(qNum(r[k])>0)) bad.push(n); });
   if(bad.length) f.push("Missing "+bad.join(", ")); else { if(clQ(r)<1) f.push("Less than 1 per piece"); else if(clQ(r)%1) f.push("Qty does not divide evenly"); if(m.t>m.l&&m.t>m.w) f.push("Thickness is bigger than length and width"); else if(m.t>150&&m.w>150) f.push("Very thick"); if(m.l>4500) f.push("Very long"); }
   if(r.kind==="not wood") f.push("Not wood"); if(r.kind==="unsure") f.push("May not be solid wood");
   if(r.on&&!((getQ().rates||r3GetRates()).woods||{})[r.wood]) f.push("No rate for this wood"); return f; }
-function clBlock(r){ return !(qNum(r.l)>0&&qNum(r.w)>0&&qNum(r.t)>0&&qNum(r.q)>0)||clQ(r)<1; }
+function clBlock(r){ if(r.to==="ply") return !(qNum(r.l)>0&&qNum(r.w)>0&&qNum(r.q)>0); return !(qNum(r.l)>0&&qNum(r.w)>0&&qNum(r.t)>0&&qNum(r.q)>0)||clQ(r)<1; }
 function clSet(j,k,v){ const r=clS.rows[j]; r[k]=v; clNums(); }
-function clNums(){ const s=clS; if(!s||s.step!=="check")return; s.rows.forEach((r,j)=>{ const a=$("cl-c"+j),b=$("cl-f"+j); if(a) a.textContent=clCft(r).toFixed(3); if(b){ const f=clFlags(r); b.textContent=f.join(" · "); b.style.display=f.length?"":"none"; } });
-  const on=s.rows.filter(r=>r.on), tot=on.reduce((x,r)=>x+clCft(r),0), blk=on.filter(clBlock).length, pr=qNum(s.c.printed_total_cft), el=$("cl-tot"); if(!el)return;
-  el.innerHTML=`<b>${on.length} of ${s.rows.length} rows · ${tot.toFixed(3)} cft</b> per piece, before wastage`+(pr>0?` · list says ${pr} cft${Math.abs(tot-pr)>Math.max(.02,pr*.03)?' <span style="color:#C92A2A;font-weight:700">does not match, please check</span>':' <span style="color:#2B8A3E;font-weight:700">matches</span>'}`:"")+(blk?`<div style="color:#C92A2A;font-weight:700">${blk} ticked row${blk>1?"s need":" needs"} a size or qty. Fill it in or untick it.</div>`:"");
+function clNums(){ const s=clS; if(!s||s.step!=="check")return; s.rows.forEach((r,j)=>{ const a=$("cl-c"+j),b=$("cl-f"+j); if(a) a.textContent=r.to==="ply"?clSq(r).toFixed(2)+" sq ft":clCft(r).toFixed(3); if(b){ const f=clFlags(r); b.textContent=f.join(" · "); b.style.display=f.length?"":"none"; } });
+  const on=s.rows.filter(r=>r.on), wd=on.filter(r=>r.to!=="ply"), pl=on.filter(r=>r.to==="ply"), tot=wd.reduce((x,r)=>x+clCft(r),0), withPly=tot+pl.reduce((x,r)=>x+clCft(r),0), sq=pl.reduce((x,r)=>x+clSq(r),0), blk=on.filter(clBlock).length, pr=qNum(s.c.printed_total_cft), el=$("cl-tot"); if(!el)return;
+  el.innerHTML=`<b>${on.length} of ${s.rows.length} rows · ${wd.length||!pl.length?"wood "+tot.toFixed(3)+" cft":""}${wd.length&&pl.length?" · ":""}${pl.length?"plywood "+sq.toFixed(2)+" sq ft":""}</b> per piece, before wastage`+(pr>0?` · list says ${pr} cft${Math.min(Math.abs(tot-pr),Math.abs(withPly-pr))>Math.max(.02,pr*.03)?' <span style="color:#C92A2A;font-weight:700">does not match, please check</span>':' <span style="color:#2B8A3E;font-weight:700">matches</span>'}`:"")+(blk?`<div style="color:#C92A2A;font-weight:700">${blk} ticked row${blk>1?"s need":" needs"} a size or qty. Fill it in or untick it.</div>`:"");
   const b=$("cl-go"); b.disabled=!on.length||blk>0; b.style.opacity=b.disabled?.5:1; b.textContent=`Fill ${on.length} row${on.length===1?"":"s"}`; }
 function clApply(){ const s=clS,q=getQ(); if(!s||!q||q.id!==s.qid||!q.items[s.i]) return clClose(); const on=s.rows.filter(r=>r.on); if(!on.length||on.some(clBlock)) return;
   const k=R3_UNITS[q.unit]||1, dp=k===1?1:k===25.4?3:4, f=mm=>String(+(mm/k).toFixed(dp)), it=q.items[s.i];
-  const add=on.map(r=>{ const m=clMm(r); return {part:r.part,wood:r.wood,l:f(m.l),w:f(m.w),t:f(m.t),q:+clQ(r).toFixed(3),waste:"",rate:""}; });
-  it.parts=s.mode==="replace"?add:it.parts.filter(p=>p.part||qNum(p.l)||qNum(p.w)||qNum(p.t)).concat(add);
+  const pl=on.filter(r=>r.to==="ply").map(r=>{ const u=CL_UNIT[s.unit]; return {part:r.part,ply:r.ply,note:r.pnote||"",size:"custom",l:f(qNum(r.l)*u),w:f(qNum(r.w)*u),q:+clQ(r).toFixed(3),waste:"",rate:""}; });
+  const add=on.filter(r=>r.to!=="ply").map(r=>{ const m=clMm(r); return {part:r.part,wood:r.wood,l:f(m.l),w:f(m.w),t:f(m.t),q:+clQ(r).toFixed(3),waste:"",rate:""}; });
+  if(pl.length){ plySnap(q); it.ply=s.mode==="replace"?pl:(it.ply||[]).concat(pl); }
+  if(add.length) it.parts=s.mode==="replace"?add:it.parts.filter(p=>p.part||qNum(p.l)||qNum(p.w)||qNum(p.t)).concat(add);
   clClose(); r3SaveQuote(false); renderCosting(); }
 function clDraw(){ const d=$("cl-pop"),s=clS; if(!d||!s)return; const q=getQ(), it=q.items[s.i], nm=esc(it.name||("Item "+(s.i+1)));
   const err=s.err?`<div style="background:#FFF5F5;color:#C92A2A;border-radius:8px;padding:8px 10px;font-size:13px;margin-top:10px">${esc(s.err)}</div>`:"";
@@ -5729,19 +5756,19 @@ function clDraw(){ const d=$("cl-pop"),s=clS; if(!d||!s)return; const q=getQ(), 
     <div style="font-size:13px;color:#475569;margin:4px 0 10px">${s.c.title?esc(s.c.title)+". ":""}Compare with the cut list. You can correct any number here.${multi?" <b>There is more than one piece in this list: keep only the rows for this item ticked.</b>":""}</div>
     ${s.file&&s.file.url?`<details style="margin-bottom:10px;font-size:12px" open><summary style="cursor:pointer;color:#475569">Picture</summary><div style="max-height:220px;overflow:auto;border:1px solid #E2E8F0;border-radius:8px"><img src="${s.file.url}" style="width:100%;min-width:760px"></div></details>`:""}
     <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:12px;margin-bottom:8px">
-      <span>Sizes are in <select class="inp-sm" style="width:auto" onchange="clS.unit=this.value;clS.unitGuess=false;clDraw()">${Object.keys(CL_UNIT).map(u=>opt(u,u==="in"?"inches":u==="ft"?"feet":u,s.unit)).join("")}</select>${s.unitGuess?' <b style="color:#C92A2A">unit not written, please check</b>':""}</span>
+      <span>Sizes are in <select class="inp-sm" style="width:auto" onchange="clS.unit=this.value;clS.unitGuess=false;clS.rows.forEach(r=>{if(r.to==='ply')clPly(r);});clDraw()">${Object.keys(CL_UNIT).map(u=>opt(u,u==="in"?"inches":u==="ft"?"feet":u,s.unit)).join("")}</select>${s.unitGuess?' <b style="color:#C92A2A">unit not written, please check</b>':""}</span>
       ${iq>1?`<span>Quantities are for <select class="inp-sm" style="width:auto" onchange="clS.per=this.value;clDraw()">${opt("piece","1 piece",s.per)}${opt("order","all "+iq+" pieces",s.per)}</select></span>`:""}
       ${multi?`<span>Piece <select class="inp-sm" style="width:auto" onchange="clPiece(this.value)"><option value="">choose</option>${[...new Set(s.rows.map(r=>r.piece).filter(Boolean))].map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join("")}</select></span>`:""}
-      <span>Wood for all <select class="inp-sm" style="width:auto" onchange="if(this.value){clS.rows.forEach(r=>r.wood=this.value);clDraw()}"><option value="">as shown</option>${woods.map(w=>`<option>${esc(w)}</option>`).join("")}</select></span>
+      <span>Wood for all <select class="inp-sm" style="width:auto" onchange="if(this.value){clS.rows.forEach(r=>{ if(r.to!=="ply") r.wood=this.value; });clDraw()}"><option value="">as shown</option>${woods.map(w=>`<option>${esc(w)}</option>`).join("")}</select></span>
       <span>Rough allowance mm: ${["l","w","t"].map(k=>`${k.toUpperCase()} <input class="inp-sm" type="number" style="width:52px" placeholder="0" value="${esc(s.allow[k])}" oninput="clS.allow.${k}=this.value;clNums()">`).join(" ")}</span></div>
     ${s.c.sizes==="finished"?`<div style="font-size:12px;color:#B45309;margin-bottom:8px">This list gives finished sizes. Add a rough allowance if you want it on top of the wastage %.</div>`:""}
-    <div style="overflow:auto;max-height:44vh;border:1px solid #E2E8F0;border-radius:8px"><table style="border-collapse:collapse;font-size:12px;width:100%;min-width:720px"><thead><tr style="text-align:left;color:#94A3B8;font-size:10px;text-transform:uppercase">${["","Part","Wood","L","W","T","Qty","cft"].map(x=>`<th style="padding:6px 4px">${x}</th>`).join("")}</tr></thead><tbody>
+    <div style="overflow:auto;max-height:44vh;border:1px solid #E2E8F0;border-radius:8px"><table style="border-collapse:collapse;font-size:12px;width:100%;min-width:820px"><thead><tr style="text-align:left;color:#94A3B8;font-size:10px;text-transform:uppercase">${["","Part","Goes to","Wood / board","L","W","T","Qty","cft / sq ft"].map(x=>`<th style="padding:6px 4px">${x}</th>`).join("")}</tr></thead><tbody>
     ${s.rows.map((r,j)=>`<tr style="border-top:1px solid #F1F5F9;vertical-align:top"><td style="padding:4px"><input type="checkbox" ${r.on?"checked":""} onchange="clSet(${j},'on',this.checked)"></td><td style="padding:4px"><input class="inp-sm" style="width:100%;min-width:150px;box-sizing:border-box" value="${esc(r.part)}" oninput="clSet(${j},'part',this.value)">${multi&&r.piece?`<div style="color:#64748B">${esc(r.piece)}</div>`:""}<div id="cl-f${j}" style="color:#C92A2A;font-weight:700"></div>${r.note?`<div style="color:#94A3B8">${esc(r.note)}</div>`:""}</td>
-      <td style="padding:4px"><input class="inp-sm" list="r3-woods" style="width:120px;box-sizing:border-box" value="${esc(r.wood)}" oninput="clSet(${j},'wood',this.value)"></td><td style="padding:4px">${inp(j,"l",r.l,72)}</td><td style="padding:4px">${inp(j,"w",r.w,72)}</td><td style="padding:4px">${inp(j,"t",r.t,64)}</td><td style="padding:4px">${inp(j,"q",r.q,54)}</td><td style="padding:8px 4px;font-weight:700" id="cl-c${j}"></td></tr>`).join("")}</tbody></table></div>
+      <td style="padding:4px"><select class="inp-sm" style="width:88px" onchange="clTo(${j},this.value)">${opt("wood","Wood",r.to)}${opt("ply","Plywood",r.to)}</select></td><td style="padding:4px">${r.to==="ply"?`<select class="inp-sm" style="width:140px" onchange="clS.rows[${j}].pnote='';clSet(${j},'ply',this.value)">${[...new Set([r.ply].concat(Object.keys(plyRates(q.rates))))].map(n=>`<option${n===r.ply?" selected":""}>${esc(n)}</option>`).join("")}</select>`:`<input class="inp-sm" list="r3-woods" style="width:120px;box-sizing:border-box" value="${esc(r.wood)}" oninput="clSet(${j},'wood',this.value)">`}</td><td style="padding:4px">${inp(j,"l",r.l,72)}</td><td style="padding:4px">${inp(j,"w",r.w,72)}</td><td style="padding:4px">${inp(j,"t",r.t,64)}</td><td style="padding:4px">${inp(j,"q",r.q,54)}</td><td style="padding:8px 4px;font-weight:700" id="cl-c${j}"></td></tr>`).join("")}</tbody></table></div>
     <div id="cl-tot" style="font-size:13px;margin:10px 0"></div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center"><select class="inp-sm" style="width:auto" onchange="clS.mode=this.value">${opt("add","Add to the rows already there",s.mode)}${opt("replace","Replace the wood rows",s.mode)}</select><button class="btn-s" onclick="clS.step='input';clDraw()">Back</button><button class="btn-s" onclick="clClose()">Cancel</button><button class="btn-p" id="cl-go" onclick="clApply()"></button></div>`; }
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;align-items:center"><select class="inp-sm" style="width:auto" onchange="clS.mode=this.value">${opt("add","Add to the rows already there",s.mode)}${opt("replace","Replace the rows already there",s.mode)}</select><button class="btn-s" onclick="clS.step='input';clDraw()">Back</button><button class="btn-s" onclick="clClose()">Cancel</button><button class="btn-p" id="cl-go" onclick="clApply()"></button></div>`; }
   d.innerHTML=`<div style="background:#fff;border-radius:14px;padding:20px;max-width:${s.step==="check"?980:560}px;width:100%;max-height:94vh;overflow:auto;box-sizing:border-box;box-shadow:0 20px 50px rgba(0,0,0,.25)">${h}</div>`; clNums(); }
-function clPiece(p){ if(!p)return; clS.rows.forEach(r=>r.on=r.piece===p&&r.kind==="wood"); clDraw(); }
+function clPiece(p){ if(!p)return; clS.rows.forEach(r=>r.on=r.piece===p&&(r.kind==="wood"||r.to==="ply")); clDraw(); }
 function r3Item(act,i){ const q=getQ(); if(!q)return;
   if(act==="add") q.items.push(r3NewItem());
   if(act==="del"&&q.items.length>1) q.items.splice(i,1);
@@ -5750,7 +5777,7 @@ function r3Item(act,i){ const q=getQ(); if(!q)return;
 // Delete a costing for everyone (sheet + this browser), after a confirm. 1 Dec 2026.
 function r3Delete(id){ const s=quotes.find(x=>String(x.id)===String(id)); if(!s||String(id)===R3_RATES_ID) return;
   if(!confirm(`Delete the costing "${s.name||"Untitled"}"?\n\nThis removes it for everyone and can't be undone.`)) return;
-  quotes=quotes.filter(x=>String(x.id)!==String(id)); qSave(); if(String(activeQuote)===String(id)) activeQuote=null;
+  qDeleted.add(String(id)); tabSay({t:"deleted",id:String(id)}); quotes=quotes.filter(x=>String(x.id)!==String(id)); qSave(); if(String(activeQuote)===String(id)) activeQuote=null;
   sPost({action:"deleteCosting",id:String(id)}).then(()=>setSS("ok","Costing deleted ✓")).catch(()=>setSS("error","Delete failed - try again"));
   renderCosting(); }
 // ── NEW vs EXISTING PRODUCT + PRICE LIST (1 Dec 2026, Avantika) ──
@@ -5868,6 +5895,45 @@ renderCosting=function(){
   if(!q) return r3RenderHome(el);
   r3RenderEditor(el,q);
 };
+// ---- COSTINGS IN SEPARATE TABS (3 Dec 2026) ----
+// A new tab opened from here is signed in once as the same person; refreshing a tab asks for the password as before.
+const TAB_ID=Math.random().toString(36).slice(2); let tabDup=false, tabCur=null;
+let tabWant=(m=>m?decodeURIComponent(m[1]):null)(location.hash.match(/^#costing=([^&]+)$/));
+let tabBC=null; try{ tabBC=new BroadcastChannel("lt-costing"); }catch(e){}
+function tabSay(m){ try{ if(tabBC) tabBC.postMessage(Object.assign({from:TAB_ID},m)); }catch(e){} }
+function tabOpen(id){ if(!currentRole) return null; const st=r3SaveSt[id]; if(String(activeQuote)===String(id)&&st&&/pending|error/.test(st.state)) r3SaveQuote(true); qSave();
+  let w=null; try{ sessionStorage.setItem("lt-tab-login",JSON.stringify({role:currentRole,designer:currentDesigner,at:Date.now()})); w=window.open(location.pathname+location.search+"#costing="+encodeURIComponent(id),"_blank"); }catch(e){}
+  try{ sessionStorage.removeItem("lt-tab-login"); }catch(e){}
+  if(!w) alert("Chrome blocked the new tab. Allow pop-ups for this page and try again."); return w; }
+function tabMove(id){ if(tabOpen(id)) qBack(); }
+function tabSync(){ const q=getQ(), p=$("pane-costing"), open=currentRole&&q&&p&&!p.classList.contains("hidden"), id=open?String(q.id):null;
+  document.title=open?(q.name||"New costing")+" · Costing":"Lead Tracker";
+  if(!tabWant){ const h=id?"#costing="+encodeURIComponent(id):""; if(location.hash!==h) try{ history.replaceState(null,"",location.pathname+location.search+h); }catch(e){} }
+  if(id!==tabCur){ if(tabCur) tabSay({t:"bye",id:tabCur}); tabCur=id; tabDup=false; if(id) tabSay({t:"hi",id}); }
+  tabBanner(); }
+function tabBanner(){ const b=$("tab-dup"); if(b) b.style.display=tabDup?"block":"none"; }
+function tabRedraw(){ const a=document.activeElement, p=a&&a.dataset?a.dataset.path:"", s0=a&&a.selectionStart; renderCosting(); if(p){ const e=document.querySelector(`[data-path="${p}"]`); if(e){ e.focus(); try{ if(s0!=null) e.setSelectionRange(s0,s0); }catch(x){} } } }
+if(tabBC) tabBC.onmessage=e=>{ const m=e.data||{}; if(!currentRole||m.from===TAB_ID) return;
+  if(m.t==="hi"&&m.id===tabCur){ tabDup=true; tabBanner(); tabSay({t:"have",id:m.id}); }
+  if(m.t==="have"&&m.id===tabCur){ tabDup=true; tabBanner(); }
+  if(m.t==="bye"&&m.id===tabCur){ tabDup=false; tabBanner(); tabSay({t:"hi",id:m.id}); }
+  if(m.t==="saved"&&m.q){ const i=quotes.findIndex(x=>String(x.id)===String(m.q.id)); if(i<0) quotes.unshift(m.q); else if(String(m.q.savedAt||"")>String(quotes[i].savedAt||"")) quotes[i]=m.q; else return;
+    if(String(m.q.id)===tabCur) tabRedraw(); }
+  if(m.t==="deleted"){ qDeleted.add(m.id); quotes=quotes.filter(x=>String(x.id)!==m.id); if(tabCur===m.id){ clearTimeout(_qSaveT); activeQuote=null; renderCosting(); } } };
+window.addEventListener("pagehide",()=>{ if(tabCur) tabSay({t:"bye",id:tabCur}); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden&&currentRole&&tabCur) r3PullCostings(false); });
+const _tabSave=r3SaveQuote; r3SaveQuote=function(now){ const x=_tabSave(now), q=getQ(); if(q&&q.v===3){ tabSay({t:"saved",q:JSON.parse(JSON.stringify(q))}); document.title=(q.name||"New costing")+" · Costing"; } return x; };
+const _tabRender=renderCosting; renderCosting=function(){ const x=_tabRender.apply(this,arguments); tabSync(); return x; };
+const _tabSwitch=switchTab; switchTab=function(t){ const x=_tabSwitch.apply(this,arguments); tabSync(); return x; };
+function tabGo(n){ const id=tabWant; if(!id||!currentRole) return; if(currentRole==="agency"){ tabWant=null; return; }
+  if(quotes.some(q=>String(q.id)===id&&q.kind==="quote")){ tabWant=null; switchTab("costing"); qOpen(id); return; }
+  if(n<=0){ tabWant=null; switchTab("costing"); setSS("error","That costing was not found"); return; } setTimeout(()=>tabGo(n-1),1000); }
+const _tabOwner=enterOwnerMode; enterOwnerMode=function(){ _tabOwner(); tabGo(25); };
+const _tabDesigner=enterDesignerMode; enterDesignerMode=function(){ _tabDesigner(); tabGo(25); };
+window.addEventListener("load",()=>{ let h=null; try{ h=JSON.parse(sessionStorage.getItem("lt-tab-login")||"null"); sessionStorage.removeItem("lt-tab-login"); }catch(e){}
+  if(!h||!tabWant||currentRole||Date.now()-h.at>120000||!/^(owner|designer)$/.test(h.role)) return;
+  currentRole=h.role; currentDesigner=h.designer||null; ["owner-login","agency-login","designer-login"].forEach(id=>$(id).classList.add("hidden")); $("main-app").classList.remove("hidden");
+  if(h.role==="designer") enterDesignerMode(); else enterOwnerMode(); });
 let r3DbQ="", r3DbWood="";
 function r3RenderHome(el){
   const today=todayStr();
@@ -5901,9 +5967,9 @@ function r3RenderHome(el){
           const l=x.leadId?leads.find(y=>String(y.id)===String(x.leadId)):leads.find(y=>y.name===x.leadRef);
           const st=l?resolveStage(l):""; const qd=(x.quoted&&qNum(x.quoted.price))||0;
           const w=[...new Set((x.items||[]).flatMap(it=>(it.parts||[]).map(p=>p.wood).concat(it.wood?[it.wood]:[])).filter(Boolean))].join(", ");
-          return `<tr style="border-top:1px solid #F1F5F9;cursor:pointer" onclick="qOpen('${x.id}')">
+          return `<tr style="border-top:1px solid #F1F5F9;cursor:pointer" onclick="(event.metaKey||event.ctrlKey)?tabOpen('${x.id}'):qOpen('${x.id}')">
             <td style="padding:7px 6px;color:#94A3B8;white-space:nowrap">${dShort(x.createdAt)}</td>
-            <td style="padding:7px 6px"><b>${esc(x.name||"Untitled")}</b>${v3?"":` <span style="font-size:10px;color:#B35C00">old method</span>`}<div style="color:#94A3B8">${(x.items||[]).map(it=>esc(it.name||"item")+(qNum(it.qty)>1?" ×"+qNum(it.qty):"")).join(" · ")}</div></td>
+            <td style="padding:7px 6px"><b>${esc(x.name||"Untitled")}</b> <button class="btn-s" style="padding:2px 7px;font-size:11px" title="Open in a new tab" onclick="event.stopPropagation();tabOpen('${x.id}')">↗ New tab</button>${v3?"":` <span style="font-size:10px;color:#B35C00">old method</span>`}<div style="color:#94A3B8">${(x.items||[]).map(it=>esc(it.name||"item")+(qNum(it.qty)>1?" ×"+qNum(it.qty):"")).join(" · ")}</div></td>
             <td style="padding:7px 6px">${esc(x.leadRef||"—")}</td><td style="padding:7px 6px">${esc(w)}</td>
             <td style="padding:7px 6px;text-align:right">${rs(full)}</td><td style="padding:7px 6px;text-align:right;font-weight:700">${rs(p40)}${area?`<div style="color:#94A3B8;font-weight:400">${rs(p40/area)}/sq ft</div>`:""}</td>
             <td style="padding:7px 6px;text-align:right">${qd?rs(qd):"—"}</td>
@@ -5950,7 +6016,8 @@ function r3RenderEditor(el,q){
   const r=q.rates||r3GetRates(), c=r3Calc(q), woods=Object.keys(r.woods||{}), roles=Object.keys(r.roles||{});
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
       <button class="back-btn" onclick="r3SaveQuote(true);qBack()">← All costings</button>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span id="r3-save-ind" style="font-size:12px">${r3SaveLabel(q.id)}</span><button id="r3-save-btn" class="btn-p" style="padding:7px 16px;font-size:12px;background:#2B8A3E;border-color:#2B8A3E" onclick="r3SaveNow()">Save</button><button class="btn-s" style="padding:7px 12px;font-size:12px" onclick="r3Copy('${q.id}')">Copy</button><button class="btn-s" style="padding:7px 12px;font-size:12px;color:#C92A2A" onclick="r3Delete('${q.id}')">Delete</button><button class="btn-p" style="padding:7px 12px;font-size:12px" onclick="r3MarkReady()">Send back to lead</button></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span id="r3-save-ind" style="font-size:12px">${r3SaveLabel(q.id)}</span><button id="r3-save-btn" class="btn-p" style="padding:7px 16px;font-size:12px;background:#2B8A3E;border-color:#2B8A3E" onclick="r3SaveNow()">Save</button><button class="btn-s" style="padding:7px 12px;font-size:12px" onclick="tabMove('${q.id}')">↗ Move to new tab</button><button class="btn-s" style="padding:7px 12px;font-size:12px" onclick="r3Copy('${q.id}')">Copy</button><button class="btn-s" style="padding:7px 12px;font-size:12px;color:#C92A2A" onclick="r3Delete('${q.id}')">Delete</button><button class="btn-p" style="padding:7px 12px;font-size:12px" onclick="r3MarkReady()">Send back to lead</button></div></div>
+    <div id="tab-dup" style="display:${tabDup?"block":"none"};background:#FFF4E6;color:#B35C00;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;margin-bottom:10px">This costing is also open in another tab. Edit it in one tab only.</div>
     <datalist id="r3-woods">${woods.map(w=>`<option>${esc(w)}</option>`).join("")}</datalist><datalist id="r3-steps">${R3_STEPS.map(s=>`<option>${esc(s[0])}</option>`).join("")}</datalist><datalist id="r3-mats">${R3_MATERIALS.map(m=>`<option>${esc(m[0])}</option>`).join("")}</datalist>
     <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start" id="r3-ed-grid">
     <div>
@@ -5972,17 +6039,18 @@ function r3RenderEditor(el,q){
         ${it.parts.map((p,j)=>`<div style="display:grid;grid-template-columns:1.6fr 1.2fr 70px 70px 60px 46px 54px 66px 24px;gap:4px;margin-top:4px;align-items:center">
           ${r3Inp(`items.${i}.parts.${j}.part`,p.part,{ph:"Top"})}${r3Inp(`items.${i}.parts.${j}.wood`,p.wood,{list:"r3-woods"})}${r3Inp(`items.${i}.parts.${j}.l`,p.l,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.w`,p.w,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.t`,p.t,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.q`,p.q,{type:"number"})}${r3Inp(`items.${i}.parts.${j}.waste`,p.waste,{type:"number",ph:String(ci.parts[j].waste)})}${r3Inp(`items.${i}.parts.${j}.rate`,p.rate,{type:"number",ph:String(ci.parts[j].rate)})}
           <button onclick="r3Row(${i},'parts','del',${j})" style="border:none;background:none;color:#C92A2A;font-size:13px">✕</button></div>
-          <div style="font-size:11px;color:#94A3B8;margin:1px 0 0 2px">${ci.parts[j].cft.toFixed(3)} cft → ${ci.parts[j].buy.toFixed(3)} cft bought · ${rs(ci.parts[j].cost)}</div>`).join("")}
+          <div style="font-size:11px;color:#94A3B8;margin:1px 0 0 2px">${ci.parts[j].cft.toFixed(3)} cft → ${ci.parts[j].buy.toFixed(3)} cft bought · ${rs(ci.parts[j].cost)}${ci.parts[j].cft>0&&!ci.parts[j].rate?' · <b style="color:#C92A2A">no rate for this wood</b>':""}</div>`).join("")}
+        ${(n=>n?`<div style="background:#FFF4E6;color:#B35C00;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:700;margin-top:8px">${n} plywood row${n>1?"s are":" is"} in Wood. <button class="btn-p" style="padding:4px 10px;font-size:12px;margin-left:6px" onclick="plyMoveParts(${i})">Move to plywood</button></div>`:"")(it.parts.filter(p=>plyIs(p.wood,p.part)&&qNum(p.l)>0).length)}
         <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3Row(${i},'parts','add')">+ Part</button>
         <button class="btn-s" style="margin-top:6px;margin-left:6px;padding:4px 10px;font-size:12px" onclick="clOpen(${i})">📋 Add cut list</button>
         <div style="font-size:12px;font-weight:800;margin:12px 0 4px">Plywood and boards <span style="font-weight:500;color:#94A3B8">per piece: pick the board and sheet size, or a custom size. Half a sheet = 0.5</span></div>
-        ${(it.ply||[]).length?`<div style="display:grid;grid-template-columns:1.6fr 1.1fr 60px 60px 54px 56px 66px 76px 24px;gap:4px;font-size:10px;color:#94A3B8;text-transform:uppercase"><span>Board</span><span>Size</span><span>L</span><span>W</span><span>Qty</span><span>Waste%</span><span>₹/sq ft</span><span style="text-align:right">Amount</span><span></span></div>`:""}
-        ${(it.ply||[]).map((p,j)=>{ const x=ci.plyRows[j], cust=p.size==="custom", base=`items.${i}.ply.${j}`, names=Object.keys(plyRates(r)), old=!(p.rate!==undefined&&p.rate!=="")&&/check/.test(x.src); if(p.ply&&!names.includes(p.ply)) names.push(p.ply); return `<div style="display:grid;grid-template-columns:1.6fr 1.1fr 60px 60px 54px 56px 66px 76px 24px;gap:4px;margin-top:4px;align-items:center">
-          <select class="inp-sm" onchange="r3Set('${base}.ply',this.value,true)">${names.map(n=>`<option${n===p.ply?" selected":""}>${esc(n)}</option>`).join("")}</select>
+        <div style="overflow-x:auto;width:0;min-width:100%">${(it.ply||[]).length?`<div style="display:grid;min-width:860px;grid-template-columns:minmax(120px,1.2fr) minmax(150px,1.3fr) 130px 72px 72px 56px 62px 70px 76px 22px;gap:4px;font-size:10px;color:#94A3B8;text-transform:uppercase"><span>Part</span><span>Board</span><span>Size</span><span>L</span><span>W</span><span>Qty</span><span>Waste%</span><span>₹/sq ft</span><span style="text-align:right">Amount</span><span></span></div>`:""}
+        ${(it.ply||[]).map((p,j)=>{ const x=ci.plyRows[j], cust=p.size==="custom", base=`items.${i}.ply.${j}`, names=Object.keys(plyRates(r)), old=!(p.rate!==undefined&&p.rate!=="")&&/check/.test(x.src); if(p.ply&&!names.includes(p.ply)) names.push(p.ply); return `<div style="display:grid;min-width:860px;grid-template-columns:minmax(120px,1.2fr) minmax(150px,1.3fr) 130px 72px 72px 56px 62px 70px 76px 22px;gap:4px;margin-top:4px;align-items:center">
+          ${r3Inp(base+".part",p.part,{ph:"e.g. Back"})}<select class="inp-sm" onchange="r3Set('${base}.note','',false);r3Set('${base}.ply',this.value,true)">${names.map(n=>`<option${n===p.ply?" selected":""}>${esc(n)}</option>`).join("")}</select>
           <select class="inp-sm" onchange="r3Set('${base}.size',this.value,true)">${Object.keys(PLY_SHEETS).map(z=>`<option value="${z}"${z===p.size?" selected":""}>${z.replace("x"," × ")} ft sheet</option>`).join("")}<option value="custom"${cust?" selected":""}>Custom size</option></select>
-          ${cust?r3Inp(base+".l",p.l,{type:"number",ph:R3_UNIT_NAMES[q.unit||"mm"]})+r3Inp(base+".w",p.w,{type:"number",ph:R3_UNIT_NAMES[q.unit||"mm"]}):`<span></span><span></span>`}${r3Inp(base+".q",p.q,{type:"number"})}${r3Inp(base+".waste",p.waste,{type:"number",ph:String(cust?PLY_WASTE:0)})}${r3Inp(base+".rate",p.rate,{type:"number",ph:String(x.rate)})}
+          ${cust?r3Inp(base+".l",p.l,{type:"number",ph:R3_UNIT_NAMES[q.unit||"mm"]})+r3Inp(base+".w",p.w,{type:"number",ph:R3_UNIT_NAMES[q.unit||"mm"]}):`<span></span><span></span>`}${r3Inp(base+".q",p.q,{type:"number"})}${r3Inp(base+".waste",p.waste,{type:"number",ph:String(cust?PLY_WASTE:0)})}${r3Inp(base+".rate",p.rate,{type:"number",ph:x.rate?String(x.rate):"type rate"}).replace('class="inp-sm"','class="inp-sm r3-auto"')}
           <span style="font-size:12px;color:#475569;text-align:right">${rs(x.cost)}</span><button onclick="r3Row(${i},'ply','del',${j})" style="border:none;background:none;color:#C92A2A;font-size:13px">✕</button></div>
-          <div style="font-size:11px;color:#94A3B8;margin:1px 0 0 2px">${x.sqft.toFixed(2)} sq ft → ${x.buy.toFixed(2)} sq ft bought${x.src?` · <span style="${old?"color:#C92A2A;font-weight:700":""}">rate: ${esc(x.src)}</span>`:""}</div>`; }).join("")}
+          <div style="font-size:11px;color:#94A3B8;margin:1px 0 0 2px">${x.waste?`${x.sqft.toFixed(2)} sq ft + ${x.waste}% waste = ${x.buy.toFixed(2)} sq ft`:`${x.sqft.toFixed(2)} sq ft`} × ${x.rate?"₹"+x.rate:'<b style="color:#C92A2A">no rate, type it</b>'} = ${rs(x.cost)}${p.note&&!qNum(p.rate)&&(x.rate||!/^No rate/.test(p.note))?` · <b style="color:#C92A2A">${esc(p.note)}</b>`:""}${x.src?` · <span style="${old?"color:#C92A2A;font-weight:700":""}">rate: ${esc(x.src)}</span>`:""}</div>`; }).join("")}</div>
         <button class="btn-s" style="margin-top:6px;padding:4px 10px;font-size:12px" onclick="r3Row(${i},'ply','add')">+ Plywood</button>
         <div style="font-size:12px;font-weight:800;margin:12px 0 4px">Hours of work <span style="font-weight:500;color:#94A3B8">per piece</span></div>
         ${it.hours.map((h,j)=>`<div style="display:grid;grid-template-columns:2fr 1fr 70px 80px 24px;gap:4px;margin-top:4px;align-items:center">${r3Inp(`items.${i}.hours.${j}.step`,h.step,{list:"r3-steps"})}
