@@ -447,6 +447,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
     <button class="tab" onclick="switchTab('won')" id="tab-won">✅ Converted</button>
     <button class="tab hidden" onclick="switchTab('lost')" id="tab-lost">❌ Lost</button>
     <button class="tab" onclick="switchTab('costing')" id="tab-costing">🪵 Costing</button>
+    <button class="tab" onclick="switchTab('quotebook')" id="tab-quotebook">📒 Quote Book</button>
     <button class="tab" onclick="switchTab('thot')" id="tab-thot">🏷️ THOT</button>
     <button class="tab" onclick="switchTab('analytics')" id="tab-analytics">📈 Analytics</button>
     <button class="tab" onclick="switchTab('invoice')" id="tab-invoice">🧾 Invoice</button>
@@ -641,6 +642,14 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
       <div id="linked-costing-list"></div>
     </div>
 
+    <div class="card" id="qb-lead-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;gap:8px;flex-wrap:wrap">
+        <span style="font-size:13px;font-weight:700">Past quotes like this</span>
+        <button class="btn-g" style="font-size:12px;padding:5px 12px" onclick="qbGoto('')">Quote Book →</button>
+      </div>
+      <div id="qb-lead-list"></div>
+    </div>
+
     <div style="text-align:center;padding-bottom:32px">
       <button onclick="doDeleteLead()" id="delete-lead-btn" style="background:transparent;color:#C92A2A;border:1.5px solid #FCA5A5;border-radius:8px;padding:8px 20px;font-size:12px;font-weight:600">🗑 Permanently delete this lead</button>
     </div>
@@ -773,6 +782,10 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
       </div>
     </div>
   </div>
+</div>
+
+<div id="pane-quotebook" class="hidden">
+  <div class="content"><div id="qb-view"></div></div>
 </div>
 
 <div id="pane-thot" class="hidden">
@@ -1095,7 +1108,7 @@ function populateSels(){
 
 // ── TAB / VIEW ROUTING ────────────────────────────────────────
 function switchTab(tab){
-  ["leads","updates","won","lost","costing","thot","analytics","invoice"].forEach(t=>{
+  ["leads","updates","won","lost","costing","quotebook","thot","analytics","invoice"].forEach(t=>{
     const tabBtn=$("tab-"+t); if(tabBtn) tabBtn.classList.toggle("active",t===tab);
     const pane=$("pane-"+t); if(pane) pane.classList.toggle("hidden",t!==tab);
   });
@@ -1107,6 +1120,7 @@ function switchTab(tab){
   if(tab==="costing")renderCosting();
   if(tab==="analytics")renderAnalytics();
   if(tab==="thot")renderThot();
+  if(tab==="quotebook"){ qbOpen=false; qbOpenView(); }
   if(tab==="invoice"&&typeof inv_renderInvoice==="function"){inv_renderInvoice();inv_renderSavedList();if(typeof inv_renderLibrary==="function")inv_renderLibrary();}
 }
 function showList(){$("view-list").classList.remove("hidden");$("view-add").classList.add("hidden");$("view-detail").classList.add("hidden");renderAll();}
@@ -1749,7 +1763,7 @@ function renderDetail(){
   $("d-email2").value=l.email2||"";
   renderChannelPicker("d-channels",l.channels||[],ch=>updateField('channels',ch));
   renderDetailBadges();renderDetailMeta();renderTasks();
-  renderLinkedCosting();renderOnHoldRestore();
+  renderLinkedCosting();renderOnHoldRestore();qbLeadCard();
   $("stage-suggestions").className="hidden";
   renderValueField();
   renderClosedDateInfo();
@@ -4090,7 +4104,7 @@ document.getElementById('manage-designers-modal').addEventListener('click',funct
 
 function enterAgencyMode(){
   // Hide all tabs except analytics
-  ["tab-leads","tab-updates","tab-costing","tab-won","tab-lost"].forEach(id=>{const el=$(id);if(el)el.classList.add("hidden");});
+  ["tab-leads","tab-updates","tab-costing","tab-quotebook","tab-won","tab-lost"].forEach(id=>{const el=$(id);if(el)el.classList.add("hidden");});
   ["pane-leads","pane-updates","pane-costing","pane-won","pane-lost"].forEach(id=>{const el=$(id);if(el)el.classList.add("hidden");});
   // Hide action buttons
   const addBtn=document.querySelector('[onclick="showAdd()"]');if(addBtn)addBtn.classList.add("hidden");
@@ -6030,8 +6044,8 @@ function r3RenderHome(el){
   const r=r3GetRates();
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
       <div><h2 style="margin:0;font-size:18px">Costing</h2><p style="margin:2px 0 0;font-size:12px;color:#64748B">${esc(r.card||"Rate card")}: wood + hours at ₹${qNum(r.hourRate)}/h all-in + extras, plus ${qNum(r.buffer)}% recovery buffer. Prices at ${(r.margins||[]).join(" / ")}% margin.</p></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">${currentRole==="owner"?`<button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenRates()">Rates</button>`:""}<button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenPriceList()">Price list</button><button class="btn-s" style="padding:8px 12px;font-size:12px;border-color:#8A5A00;color:#8A5A00" onclick="qbOpenView()">Quote Book</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="costMode('old')">Very old costings</button><button class="btn-p" style="padding:8px 14px;font-size:12px" onclick="r3NewQuote()">+ New costing</button></div></div>
-    <div id="r3-rates"></div><div id="r3-pricelist"></div><div id="qb-view"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${currentRole==="owner"?`<button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenRates()">Rates</button>`:""}<button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="r3OpenPriceList()">Price list</button><button class="btn-s" style="padding:8px 12px;font-size:12px;border-color:#8A5A00;color:#8A5A00" onclick="qbGoto('')">Quote Book</button><button class="btn-s" style="padding:8px 12px;font-size:12px" onclick="costMode('old')">Very old costings</button><button class="btn-p" style="padding:8px 14px;font-size:12px" onclick="r3NewQuote()">+ New costing</button></div></div>
+    <div id="r3-rates"></div><div id="r3-pricelist"></div>
     <div class="card" style="padding:14px 16px"><div style="font-size:15px;font-weight:800;margin-bottom:2px">Costing queue <span style="font-size:12px;font-weight:600;color:#94A3B8">${queue.length}</span></div>
       <div style="font-size:12px;color:#64748B;margin-bottom:8px">Requests from leads (Costing needed, on the lead). Do them in one sitting; "Send back to lead" posts the prices on the lead.</div>
       ${queue.length?queue.map(l=>{const c=leadExtra(l).costing; const late=c.by&&c.by<today;
@@ -6308,6 +6322,35 @@ function qbRender(){ const el=$("qb-view"); if(!el) return; const rows=qbRows(),
           <td style="padding:6px;text-align:right;font-size:12px;white-space:nowrap" title="Only quotes costed on the rate card (from 1 Dec 2026) have a margin">${mg.length?`<b style="color:${qbMedian(mg)<35?"#C92A2A":"#2B8A3E"}">${Math.round(qbMedian(mg))}%</b>`:`<span style="color:#CBD5E1">${rcN?"no cost":"old"}</span>`}</td><td style="padding:6px;font-size:12px;color:#475569;white-space:nowrap">${rs(last.price)} · ${d(last.date)}</td>
           <td style="padding:6px;font-size:12px;color:#475569">${esc(clients.slice(0,3).join(", "))}${clients.length>3?` +${clients.length-3}`:""}</td></tr>
         <tr id="${gid}" style="display:none"><td colspan="11" style="padding:0 6px 8px 18px;font-size:12px;color:#475569">${g.map(x=>{ const pe=Object.values(pl).find(p=>p.product===x.product&&(p.variant||"")===(x.variant||"")); return `<div style="padding:3px 0;border-bottom:1px dashed #F1F5F9">${d(x.date)} · <b>${rs(x.price)}</b> · <b>${esc(x.client||"no client")}</b> <span style="font-size:10px;font-weight:700;border-radius:4px;padding:0 5px;${qbBasisOf(x)==="Rate card"?"background:#EBFBEE;color:#2B8A3E":"background:#F1F5F9;color:#64748B"}">${qbBasisOf(x)==="Rate card"?"rate card"+(qNum(x.margin)?" · "+x.margin+"% margin":""):qbBasisOf(x)==="Before rate card"?"old costing":"not costed"}</span>${qbWon(x)?' <span style="color:#2B8A3E;font-weight:700">won</span>':""} · ${esc(x.product||"")}${x.variant?" · "+esc(x.variant):""}${x.wood?" · "+esc(x.wood):""} · <span style="color:#94A3B8">${esc(x.source||"")}${x.refNo&&x.source!=="Costing"?" "+esc(x.refNo):""}${x.by?" · "+esc(x.by):""}${x.notes?" · "+esc(x.notes):""}</span>${pe?` · <span style="color:#2B8A3E">standard rate ${rs(pe.rate)}</span>`:""}${x.source==="Costing"&&quotes.find(q=>"C-"+q.id===x.id)?` · <a href="#" onclick="qOpen('${esc(String(x.id).slice(2))}');return false" style="color:#3B5BDB">open costing</a>`:""}</div>`; }).join("")}</td></tr>`; }).join("")}</table></div></div>`).join("")}</div>`; }
+// ── Quote Book on the lead page (10 Dec 2026) ── matches the lead's name, notes, next step and its costings
+// against the Quote Book by kind of piece and by our product names. The lead's own quotes are shown first.
+const QB_KINDS=[[/bar\s*stool/i,"Bar stool"],[/bedside|night\s*stand/i,"Bedside"],[/(^|[^a-z])side\s*table/i,"Side table"],[/coffee|centre\s*table|center\s*table/i,"Coffee table"],[/dining/i,"Dining table"],[/console/i,"Console"],[/study|desk|work\s*table/i,"Study table / desk"],[/bar\s*table|high\s*table/i,"Bar / high table"],[/cafe|bistro/i,"Cafe / bistro table"],[/\bbed\b|headboard/i,"Bed"],[/lounge|lounger|easy\s*chair|arm\s*chair/i,"Lounge chair"],[/chair/i,"Chair"],[/bench/i,"Bench"],[/stool|pouf|ottoman/i,"Stool"],[/sofa|seating|daybed/i,"Sofa / seating"],[/sideboard|storage|cabinet|credenza|wardrobe|crockery/i,"Storage / sideboard"],[/shel(f|ves)|bookcase|book\s*shelf/i,"Shelf / bookcase"],[/\btv\b|media\s*unit/i,"TV unit"],[/outdoor|garden|patio/i,"Outdoor"],[/table\s*top|slab/i,"Table top (trade)"]];
+const QB_GENERIC=/^(top|set|tall|room|entry|new|old|the|and|for|oak|ash|sal|two|one|low|end|big|mid|bar|bed|live|edge|custom|queen|king|long|coffee|accessory|square|pouffe|pouf|option|dining|accent|window|solidwood|solid|side|shoe|sculptural|round|oval|high|distressed|console|community|cafe|bridal|armchair|table|tables|chair|chairs|bench|stool|stools|shelf|shelves|white|teak|rosewood|indian|wall|study|lounge|lounger|bedside|unit|storage|pooja|with|from|wood|walnut|black|natural|brass|inlay|base|legs|frame|panel|mounted|floating|small|large|pair|seater)$/i;
+let qbLeadTry=0;
+function qbGoto(cat){ qbF={cat:cat||"",q:"",type:"",style:"",basis:""}; switchTab('quotebook'); }
+function qbLeadCard(){ const el=$("qb-lead-list"), l=getLead(); if(!el||!l) return;
+  if(!qbData){ if(qbLeadTry>1){ el.innerHTML=`<p style="font-size:12px;color:#94A3B8">Couldn't read the Quote Book.</p>`; return; }
+    el.innerHTML=`<p style="font-size:12px;color:#94A3B8">Loading past quotes…</p>`; qbLeadTry++;
+    qbLoad(false).then(()=>{ if(getLead()===l) qbLeadCard(); }).catch(()=>{ if(getLead()===l) qbLeadCard(); }); return; }
+  const lid=String(l.id), costs=(quotes||[]).filter(q=>q.v===3&&String(q.leadId)===lid);
+  const head=[l.name,l.nextStep].concat(costs.flatMap(q=>[q.name].concat((q.items||[]).map(it=>it.name)))).join(" "), text=head+" "+(l.notes||"");
+  const own=qbData.filter(x=>String(x.leadId)===lid);
+  const kinds=[...new Set(QB_KINDS.filter(([re])=>re.test(text)).map(k=>k[1]))];
+  const ownProds=new Set(own.map(x=>x.product));
+  const wordsOf=x=>String(x.product||"").split(/[^A-Za-z]+/).filter(w=>w.length>2&&/^[A-Z]/.test(w)&&!QB_GENERIC.test(w));
+  const prodWords=[...new Set(qbData.flatMap(wordsOf))].filter(w=>new RegExp("\\b"+w+"\\b","i").test(text));
+  const others=qbData.filter(x=>String(x.leadId)!==lid&&(kinds.includes(x.category)||wordsOf(x).some(w=>prodWords.includes(w))));
+  const d=x=>x?new Date(String(x).slice(0,10)+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"2-digit"}):"";
+  const row=x=>`<div style="display:flex;gap:8px;justify-content:space-between;padding:4px 0;border-bottom:1px dashed #F1F5F9;font-size:12px;color:#475569"><span><b style="color:#1A1A2E">${esc(x.product||x.category||"")}</b>${x.sizeFt?" · "+esc(x.sizeFt):""}${x.wood?" · "+esc(x.wood):""}${x.style?" · "+esc(x.style):""} <span style="color:#94A3B8">· ${esc(x.client||"")} · ${d(x.date)}${x.refNo?" · "+esc(x.refNo):""}</span>${qbWon(x)?' <b style="color:#2B8A3E">won</b>':""}</span><b style="white-space:nowrap;color:#1A1A2E">${rs(x.price)}</b></div>`;
+  const byDate=a=>a.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const groups={}; others.forEach(x=>{ const k=x.category||"Other"; (groups[k]=groups[k]||[]).push(x); });
+  let h="";
+  if(own.length) h+=`<div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#8A5A00;margin-top:4px">Quoted to this lead</div>${byDate(own).map(row).join("")}`;
+  Object.keys(groups).sort((a,b)=>groups[b].length-groups[a].length).forEach(c=>{ const g=byDate(groups[c]), pr=g.map(x=>qNum(x.price)).filter(Boolean);
+    h+=`<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:10px"><span style="font-size:11px;font-weight:800;text-transform:uppercase;color:#8A5A00">${esc(c)} <span style="color:#94A3B8;font-weight:600">${g.length} quote${g.length>1?"s":""}${pr.length>1?` · typical ${rs(qbMedian(pr))}, ${rs(Math.min(...pr))} – ${rs(Math.max(...pr))}`:""}</span></span><a href="#" style="font-size:11px" onclick="qbGoto('${esc(c).replace(/'/g,"\\'")}');return false">see all</a></div>${g.slice(0,5).map(row).join("")}`; });
+  if(!h) h=`<p style="font-size:12px;color:#94A3B8">No past quotes matched. Put the piece in the lead name (e.g. "- Entry console") or link a costing, and matching quotes show here.</p>`;
+  else h=`<p style="font-size:11px;color:#94A3B8;margin:0 0 2px">Prices ex-GST per piece. Matched on ${esc(kinds.concat(prodWords).join(", ")||"this lead's own quotes")}.</p>`+h;
+  el.innerHTML=h; }
 function qbDownload(){ const rows=qbRows(), H=["Date","Pricing basis","Full cost per piece (Rs)","Margin %","Category","Style","Product","Variant / Size","Size (ft)","Length (mm)","Width (mm)","Height (mm)","Wood","Type","Price ex-GST (Rs)","Rs per sq ft","Client","Won","Source","Ref No","Quoted By","Notes"];
   const v=x=>[x.date,qbBasisOf(x),x.cost||"",x.margin||"",x.category,x.style,x.product,x.variant,x.sizeFt,x.l,x.w,x.h,x.wood,x.type,x.price,x.perSqft,x.client,qbWon(x)?"Yes":"",x.source,x.refNo,x.by,x.notes];
   const csv="﻿"+[H].concat(rows.map(v)).map(r=>r.map(c=>{ const s=String(c==null?"":c); return /[",\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s; }).join(",")).join("\n");
