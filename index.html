@@ -459,6 +459,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
   <!-- LIST -->
   <div id="view-list" class="content">
     <div id="designerPanel" class="hidden"></div>
+    <div id="rc-today"></div>
 
     <div class="collapsible-section">
       <div class="sec-header" onclick="toggleSection('stats')">
@@ -1423,7 +1424,7 @@ function renderMonthlySummary(){
 }
 
 function renderAll(){
-  renderDesignerPanel();renderFocus();renderStats();renderLeadsView();
+  renderDesignerPanel();rcRender();renderFocus();renderStats();renderLeadsView();
   renderMonthlySummary();
   const wonCount=leads.filter(l=>resolveStage(l)==="Won").length;
   const wonTab=$("tab-won");
@@ -5464,6 +5465,69 @@ function renderSourceCards(){
     </div>`;}).join("")}</div>
   <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:#64748B;margin-top:8px">${[["#2F9E44","Won"],["#1C7ED6","Deal in play"],["#40C057","Replied"],["#9775FA","Messaged"],["#ADB5BD","Not interested"],["#EEF0F4","Not contacted"]].map(([c,t])=>`<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${c};margin-right:4px"></i>${t}</span>`).join("")}</div>`;
 }
+// ── RECONTACT TODAY (11 Dec 2026, Avantika) ──────────────────────
+// Every day Sneha and Aakanksha each recontact 5 leads whose conversation has gone quiet,
+// outside the leads being worked on now. Quiet proformas are Avantika's and shown to her separately.
+// Quiet = not Won, has a phone or email, no follow-up date from today on, nothing logged for 21 days.
+// Left out: lost to a competitor or merged, marked not interested, or messaged and waiting (tried again after 14 days).
+// Each person's list is fixed for the day: leads are split between them by lead id, and the ones done today stay on it.
+const RC_PEOPLE=["Sneha","Aakanksha"], RC_PER_DAY=5, RC_QUIET_DAYS=21, RC_RETRY_DAYS=14, RC_PF_QUIET_DAYS=7;
+const RC_PF_STAGES=["Proforma Shared","Proforma Discussion"];
+const rcAddDays=n=>{ const d=new Date(); d.setDate(d.getDate()+n); return localDate(d); };
+const rcDays=d=>d?Math.round((new Date(todayStr()+"T00:00:00")-new Date(d+"T00:00:00"))/86400000):999;
+function rcLast(l){ const e=leadExtra(l); return leadUpdates(l).map(u=>String(u.at||"").slice(0,10)).concat([String(l.receivedDate||"").slice(0,10),String(e.contactAt||"").slice(0,10),String((e.rc||{}).at||"")]).filter(d=>d.length===10).sort().pop()||""; }
+function rcWho(l){ let h=0; String(l.id).split("").forEach(c=>{ h=(h*31+c.charCodeAt(0))%9973; }); return RC_PEOPLE[h%RC_PEOPLE.length]; }
+function rcMe(){ const m=getMe()||(currentRole==="designer"?currentDesigner:"")||""; return RC_PEOPLE.find(p=>p.toLowerCase()===String(m).toLowerCase())||""; }
+function rcHasContact(l){ return !!(String(l.phoneNum||"").trim()||String(l.phoneNum2||"").trim()||String(l.email||"").trim()); }
+function rcQuiet(l){ const st=resolveStage(l), e=leadExtra(l), rc=e.rc||{};
+  if(st==="Won"||RC_PF_STAGES.includes(st)||!rcHasContact(l)) return false;
+  if(st==="Lost"&&/competitor|merged/i.test(l.lostReason||"")) return false;
+  if(e.contact==="no"||rc.out==="no") return false;
+  if(rc.next&&rc.next>todayStr()) return false;
+  if(String(l.followUpDate||"").slice(0,10)>=todayStr()) return false;
+  return rcDays(rcLast(l))>=RC_QUIET_DAYS; }
+function rcRank(l){ const st=resolveStage(l); return st==="Qualified Lead"||st==="Requirement Discussion"||st==="New Lead"?0:contactStatus(l)==="replied"?1:st==="Lost"?3:2; }
+function rcList(person){ const t=todayStr();
+  const done=leads.filter(l=>{ const rc=leadExtra(l).rc||{}; return rc.at===t&&rc.by===person; });
+  const open=leads.filter(l=>rcWho(l)===person&&rcQuiet(l)).sort((a,b)=>rcRank(a)-rcRank(b)||rcLast(b).localeCompare(rcLast(a)));
+  return {done,open:open.slice(0,Math.max(0,RC_PER_DAY-done.length)),left:open.length}; }
+function rcQuietProformas(){ return leads.filter(l=>RC_PF_STAGES.includes(resolveStage(l))&&String(l.followUpDate||"").slice(0,10)<todayStr()&&rcDays(rcLast(l))>=RC_PF_QUIET_DAYS).sort((a,b)=>rcLast(a).localeCompare(rcLast(b))); }
+function rcWhat(l){ const n=String(l.notes||"").replace(/AiSensy:[^\n]*/g,"").replace(/\s+/g," ").trim(); return n.length>110?n.slice(0,110)+"…":n; }
+function rcRow(l,person,kind){ const wa=waLink(l.phoneNum||l.phoneNum2), rc=leadExtra(l).rc||{}, done=rc.at===todayStr()&&kind!=="pf", last=rcLast(l), q=rcDays(last);
+  const outTxt={msg:"Messaged, no reply yet",deal:"Replied, made a deal",no:"Not interested"}[rc.out]||"";
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 4px;border-top:1px solid #F1F5F9;${done?"opacity:.6":""}">
+    <div style="flex:1;min-width:180px;cursor:pointer" onclick="openDetail('${l.id}')"><div style="font-weight:700;font-size:13px">${done?"✓ ":""}${esc(l.name)}</div>
+      <div style="font-size:11px;color:#94A3B8">${esc(resolveStage(l))}${l.source?" · "+esc(l.source):""}${kind==="pf"&&Number(l.value)?" · "+rs(l.value):""}${done?"":` · quiet ${q>=999?"a long time":q+" days"}${last?" (last "+new Date(last+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"})+")":""}`}</div>
+      ${rcWhat(l)?`<div style="font-size:11px;color:#64748B">${esc(rcWhat(l))}</div>`:""}
+      ${done?`<div style="font-size:11px;font-weight:700;color:#2B8A3E">${esc(outTxt)}</div>`:""}</div>
+    ${wa?`<a href="${wa}" target="_blank" rel="noopener" style="font-size:12px;color:#087F5B;font-weight:700;text-decoration:none">WhatsApp</a>`:""}
+    ${l.phoneNum?`<a href="tel:${esc(String(l.phoneNum).replace(/[^\d+]/g,""))}" style="font-size:12px;color:#1C7ED6;font-weight:700;text-decoration:none">Call</a>`:""}
+    ${l.email&&!wa?`<a href="mailto:${esc(l.email)}" style="font-size:12px;color:#1C7ED6;font-weight:700;text-decoration:none">Email</a>`:""}
+    ${done?"":kind==="pf"?`<button class="btn-s" style="padding:4px 9px;font-size:12px" onclick="rcPfDone('${l.id}')">Followed up</button>`:
+      `<button class="btn-s" style="padding:4px 9px;font-size:12px" onclick="rcMark('${l.id}','${person}','msg')">Messaged</button><button class="btn-s" style="padding:4px 9px;font-size:12px;color:#2B8A3E" onclick="rcMark('${l.id}','${person}','deal')">Replied, interested</button><button class="btn-s" style="padding:4px 9px;font-size:12px;color:#868E96" onclick="rcMark('${l.id}','${person}','no')">Not interested</button>`}</div>`; }
+function rcRender(){ const el=$("rc-today"); if(!el) return; if(currentRole==="agency"||!leads||!leads.length){ el.innerHTML=""; return; }
+  // The login can be shared: each person picks their name in "Posting as" and sees and logs against their own list.
+  const owner=currentRole==="owner", me=rcMe(), all=owner&&!me, people=all?RC_PEOPLE:(me?[me]:[]);
+  let h=me||all?"":`<p style="font-size:13px;color:#475569;margin-top:8px">Who is this? ${RC_PEOPLE.map(p=>`<button class="btn-s" style="padding:4px 12px;font-size:12px" onclick="setMe('${p}')">${p}</button>`).join(" ")} <span style="font-size:11px;color:#94A3B8">to see your 5 for today</span></p>`;
+  people.forEach(p=>{ const r=rcList(p), n=r.done.length;
+    h+=`<div style="margin-top:10px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><span style="font-size:13px;font-weight:800;color:${PERSON_COL[p]||"#1A1A2E"}">${esc(p)} <span style="color:${n>=RC_PER_DAY?"#2B8A3E":"#B7791F"}">${n} of ${RC_PER_DAY} done today</span></span><span style="font-size:11px;color:#94A3B8">${r.left} quiet leads in ${esc(p)}'s share</span></div>
+      ${r.done.concat(r.open).map(l=>rcRow(l,p,"")).join("")||`<p style="font-size:12px;color:#94A3B8">Nobody quiet to recontact.</p>`}</div>`; });
+  if(all){ const pf=rcQuietProformas();
+    h+=`<div style="margin-top:14px"><div style="font-size:13px;font-weight:800;color:#8A5A36">Quiet proformas · Avantika <span style="color:#94A3B8;font-weight:600">${pf.length} with no follow-up date ahead and nothing logged for ${RC_PF_QUIET_DAYS}+ days</span></div>
+      ${pf.map(l=>rcRow(l,"Avantika","pf")).join("")||`<p style="font-size:12px;color:#94A3B8">None. Every proforma has a follow-up date or recent activity.</p>`}</div>`; }
+  el.innerHTML=`<div class="card" style="border-left:4px solid #087F5B;margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline"><span style="font-size:15px;font-weight:800">📞 Recontact today <span style="font-size:12px;font-weight:500;color:#64748B">${meSelectHTML()}</span></span><span style="font-size:11px;color:#94A3B8">Leads gone quiet for ${RC_QUIET_DAYS}+ days, not the ones being worked on now. Mark each one after you message or call.</span></div>${h}</div>`; }
+function rcMark(id,person,out){ const l=leads.find(x=>String(x.id)===String(id)); if(!l) return; const e=leadExtra(l), who=getMe()||person;
+  e.rc={at:todayStr(),by:person,out,next:out==="msg"?rcAddDays(RC_RETRY_DAYS):""};
+  if(out==="msg"){ if(e.contact!=="replied") e.contact="messaged"; e.contactAt=new Date().toISOString(); e.contactBy=who; addUpdate(l,"comment",`Recontacted: messaged, no reply yet. Try again after ${e.rc.next}.`); }
+  if(out==="no"){ e.contact="no"; e.contactAt=new Date().toISOString(); e.contactBy=who; addUpdate(l,"comment","Recontacted: not interested."); }
+  if(out==="deal"){ e.contact="replied"; e.contactAt=new Date().toISOString(); e.contactBy=who; const was=resolveStage(l);
+    if(["Enquiry","Lost","New Lead"].includes(was)){ l.stage="Qualified Lead"; l.status="Qualified Lead"; }
+    if(!l.owner) l.owner=person; l.nextStepOwner=person; l.followUpDate=rcAddDays(1); l.nextStep="Understand the requirement (recontacted)";
+    addUpdate(l,"stage",`Recontacted: replied and interested${was!==resolveStage(l)?" · "+was+" → "+resolveStage(l):""} · ${person} to follow up`); }
+  l.extra=Object.assign({},e); saveLead(l); flushSave(); renderAll(); }
+function rcPfDone(id){ const l=leads.find(x=>String(x.id)===String(id)); if(!l) return;
+  l.followUpDate=rcAddDays(7); if(!l.nextStep) l.nextStep="Follow up on the proforma"; addUpdate(l,"comment","Followed up on the proforma. Next follow-up "+l.followUpDate+".");
+  saveLead(l); flushSave(); renderAll(); }
 function waLink(p){ const d=String(p||"").replace(/\D/g,""); if(d.length<10)return ""; const n=d.length===10?"91"+d:d; return HTTPS+"wa.me/"+n; }
 function renderWorkList(){
   const el=$("r3-worklist"); if(!el)return;
