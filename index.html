@@ -6018,7 +6018,8 @@ async function r3PullCostings(force){
       if(i<0) quotes.push(clean); else if(String(s.savedAt||"")>=String(quotes[i].savedAt||"")) quotes[i]=Object.assign({},quotes[i],clean); });
     // drop costings someone else deleted (saved here over 2 minutes ago, gone from the sheet)
     const cut=new Date(Date.now()-120000).toISOString();
-    quotes=quotes.filter(q=>!(q.v===3&&q.kind==="quote"&&q.savedAt&&String(q.savedAt)<cut&&!onServer.has(String(q.id))&&String(q.id)!==String(activeQuote)));
+    // 15 Dec 2026: remember what was dropped, or qSave() puts it back from this browser's stored copy
+    quotes=quotes.filter(q=>{ const gone=q.v===3&&q.kind==="quote"&&q.savedAt&&String(q.savedAt)<cut&&!onServer.has(String(q.id))&&String(q.id)!==String(activeQuote); if(gone) qDeleted.add(String(q.id)); return !gone; });
     qSave(); r3Rates=null;
     // redraw without losing the box someone is typing in
     const a=document.activeElement, p=a&&a.dataset?a.dataset.path:"", s0=a&&a.selectionStart;
