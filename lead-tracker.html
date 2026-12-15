@@ -6432,8 +6432,13 @@ async function thLoad(force){ if(!force&&thData&&Date.now()-thLoaded<20000) retu
   const j=await sPost({action:"thRead"}); if(j&&j.items){ thData=j.items; thLoaded=Date.now(); } else throw new Error((j&&j.error)||"Could not load THOT products");
   return thData; }
 function thNet(x){ return qNum(x.list)*qNum(x.pct)/100/1.18; }
-function thCostingOf(x){ return x.costingId?quotes.find(q=>String(q.id)===String(x.costingId)):null; }
-function thCost(x){ const q=thCostingOf(x); if(q&&q.v===3){ const c=r3Calc(q); if(c.card&&c.full>0) return Math.round(c.full/qbPieces(q)); } return qNum(x.cost); }
+// 15 Dec 2026: a THOT product can point at one line of a multi-item costing: costingId "Q…#n" (n = line number from 1).
+function thLink(x){ const m=String((x&&x.costingId)||"").match(/^([^#]+)(?:#(\d+))?$/); return m?{id:m[1],line:m[2]?Number(m[2]):0}:{id:"",line:0}; }
+function thCostingOf(x){ const k=thLink(x); return k.id?quotes.find(q=>String(q.id)===k.id):null; }
+function thCost(x){ const q=thCostingOf(x), k=thLink(x); if(q&&q.v===3){ const c=r3Calc(q);
+    if(k.line){ const ci=c.items[k.line-1]; if(c.card&&ci&&ci.full>0) return Math.round(ci.full); }
+    else if(c.card&&c.full>0) return Math.round(c.full/qbPieces(q)); }
+  return qNum(x.cost); }
 function thPriceFor(cost,pct,m){ return cost&&pct?Math.round(cost/(1-m/100)*1.18/(pct/100)/100)*100:0; }
 function renderThot(){
   const el=$("thot-body"); if(!el) return;
@@ -6508,11 +6513,17 @@ function thNewCosting(sku){ const x=(thData||[]).find(y=>String(y.sku)===String(
     if(w) (q.items[0].parts||[]).forEach(p=>{ p.wood=w; }); }
   x.costingId=q.id; qSave(); renderCosting();
   thPush(x); }
-function thOpenCosting(sku){ const x=(thData||[]).find(y=>String(y.sku)===String(sku)); if(!x) return; switchTab("costing"); qOpen(x.costingId); }
+function thOpenCosting(sku){ const x=(thData||[]).find(y=>String(y.sku)===String(sku)); if(!x) return; switchTab("costing"); qOpen(thLink(x).id); }
 function thPush(x){ clearTimeout(thSyncT[x.sku]); thSyncT[x.sku]=setTimeout(()=>{ const it=Object.assign({},x); it.cost=thCost(x)||""; it.by=getMe()||it.by||"";
   sPost({action:"thSave",item:it}).then(j=>{ if(j&&j.saved){ x.cost=it.cost; } }).catch(e=>console.error(e)); },1500); }
 // called whenever a costing is saved: keep the linked THOT product's cost up to date
-function thSync(q){ if(!q||!q.thot||!q.thot.sku||q.thot.auto) return; const go=x=>{ if(x){ x.costingId=q.id; thPush(x); } };
+function thSync(q){ if(!q) return;
+  // products linked to a line of this costing: write each line's cost to its own SKU, only where it changed
+  const lines=d=>(d||[]).filter(x=>{ const k=thLink(x); return k.line&&k.id===String(q.id); }).forEach(x=>{ const c=thCost(x); if(c&&c!==qNum(x.cost)) thPush(x); });
+  if(thData) lines(thData); else thLoad().then(lines).catch(()=>{});
+  if(!q.thot||!q.thot.sku||q.thot.auto) return;
+  // whole-costing link; never take over a product that is linked to a line of another costing
+  const go=x=>{ if(x&&!thLink(x).line){ x.costingId=q.id; thPush(x); } };
   if(thData) go(thData.find(y=>String(y.sku)===String(q.thot.sku))); else thLoad().then(d=>go(d.find(y=>String(y.sku)===String(q.thot.sku)))).catch(()=>{}); }
 // THOT block on a costing (2 Dec 2026). A costing is linked to a THOT product by "Cost it" on the THOT tab, or
 // automatically when the product picked (or the costing name) matches a THOT listing. Everyone sees that it is a
