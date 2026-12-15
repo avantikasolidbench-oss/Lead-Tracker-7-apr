@@ -687,7 +687,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
     <div style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
       <div>
         <h2 style="font-size:18px;font-weight:800;color:#1A1A2E;font-family:Georgia,serif">✅ Converted</h2>
-        <p style="font-size:12px;color:#94A3B8;margin-top:2px">Orders converted each month (ex-GST, ex-freight), against the monthly target (₹40 L)</p>
+        <p style="font-size:12px;color:#94A3B8;margin-top:2px">Orders converted each month (ex-GST, ex-freight, as Workshop), against the monthly target (₹40 L). With-GST figure shown underneath.</p>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <input class="inp" id="won-search" style="width:180px" placeholder="Search client or proforma…" oninput="renderWon()"/>
@@ -3006,7 +3006,7 @@ function allBookings(all){
   const out=[];
   all.filter(l=>resolveStage(l)==="Won").forEach(l=>{
     const os=leadOrders(l).filter(o=>o&&o.date);
-    if(os.length) os.forEach(o=>out.push({client:clientOf(l),lead:l.id,no:o.no||"",date:String(o.date).slice(0,10),value:Number(o.value)||0}));
+    if(os.length) os.forEach(o=>out.push({client:clientOf(l),lead:l.id,no:o.no||"",date:String(o.date).slice(0,10),value:Number(o.value)||0,inc:Number(o.valueInclGst)||0}));
     else if(l.closedDate) out.push({client:clientOf(l),lead:l.id,no:"",date:String(l.closedDate).slice(0,10),value:Number(l.value)||0});
   });
   return out.filter(b=>b.date.slice(0,7)>=FY_START);
@@ -3516,13 +3516,14 @@ function renderWon(){
   const bk=allBookings(leads).map(b=>({...b,lead:byId[String(b.lead)]})).filter(b=>!q||(`${b.client} ${b.no} ${b.lead?b.lead.name:""}`).toLowerCase().includes(q));
   const byM={}; bk.forEach(b=>{const m=b.date.slice(0,7); (byM[m]=byM[m]||[]).push(b);});
   const months=Object.keys(byM).sort().reverse();
+  const incOf=b=>b.inc||Math.round(b.value*1.18), incSum=a=>a.reduce((s,x)=>s+incOf(x),0);
   const total=bk.reduce((a,b)=>a+b.value,0), nM=Object.keys(byM).length||1;
   const best=months.slice().sort((a,b)=>byM[b].reduce((s,x)=>s+x.value,0)-byM[a].reduce((s,x)=>s+x.value,0))[0];
   const clients=new Set(bk.map(b=>b.client.toLowerCase()));
   const lostN=leads.filter(l=>resolveStage(l)==="Lost").length; const lb=$("won-lost-btn"); if(lb) lb.textContent=`Lost leads (${lostN}) →`;
   const ml=m=>new Date(m+"-01T00:00:00").toLocaleDateString("en-IN",{month:"long",year:"numeric"});
   $("won-stats").innerHTML=[
-    ["Converted this FY",fmtLakh(total),`${bk.length} orders`],
+    ["Converted this FY (ex-GST)",fmtLakh(total),`${fmtLakh(incSum(bk))} with GST · ${bk.length} orders`],
     ["Average a month",fmtLakh(total/nM),`target ${fmtLakh(MONTHLY_TARGET)}`],
     ["Best month",best?fmtLakh(byM[best].reduce((s,x)=>s+x.value,0)):"—",best?ml(best):""],
     ["Clients",clients.size,"this FY"],
@@ -3531,14 +3532,14 @@ function renderWon(){
     return `<div class="card" style="margin-bottom:12px;padding:0;overflow:hidden">
       <div style="padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#F8FAFC">
         <div style="font-weight:800">${ml(m)} <span style="font-weight:500;color:#94A3B8;font-size:12px">· ${rows.length} order${rows.length>1?"s":""}</span></div>
-        <div style="display:flex;align-items:center;gap:10px"><div style="width:120px;height:6px;background:#E9ECEF;border-radius:4px"><div style="height:6px;border-radius:4px;width:${pct}%;background:${sum>=MONTHLY_TARGET?"#2F9E44":"#74C0FC"}"></div></div><b style="color:${sum>=MONTHLY_TARGET?"#2F9E44":"#1A1A2E"}">${fmtLakh(sum)}</b></div></div>
+        <div style="display:flex;align-items:center;gap:10px"><div style="width:120px;height:6px;background:#E9ECEF;border-radius:4px"><div style="height:6px;border-radius:4px;width:${pct}%;background:${sum>=MONTHLY_TARGET?"#2F9E44":"#74C0FC"}"></div></div><div style="text-align:right;line-height:1.15"><b style="color:${sum>=MONTHLY_TARGET?"#2F9E44":"#1A1A2E"}">${fmtLakh(sum)}</b><div style="font-size:10px;color:#94A3B8;font-weight:500">${fmtLakh(incSum(rows))} with GST</div></div></div></div>
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;min-width:560px">
         ${rows.map(b=>`<tr style="border-top:1px solid #F1F5F9;cursor:${b.lead?"pointer":"default"}" ${b.lead?`onclick="switchTab(\x27leads\x27);openDetail(${b.lead.id})"`:""}>
           <td style="padding:8px 16px;color:#64748B;white-space:nowrap">${new Date(b.date+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"})}</td>
           <td style="padding:8px 6px"><b>${esc(b.client)}</b>${b.lead&&b.lead.name!==b.client?`<div style="font-size:11px;color:#94A3B8">${esc(b.lead.name)}</div>`:""}</td>
           <td style="padding:8px 6px;color:#64748B;font-size:12px">${esc(b.no||"")}</td>
           <td style="padding:8px 6px;color:#64748B;font-size:12px">${esc(b.lead?b.lead.source||"":"")}</td>
-          <td style="padding:8px 16px;text-align:right;font-weight:700;white-space:nowrap">₹${Math.round(b.value).toLocaleString("en-IN")}</td></tr>`).join("")}
+          <td style="padding:8px 16px;text-align:right;font-weight:700;white-space:nowrap;line-height:1.15">₹${Math.round(b.value).toLocaleString("en-IN")}<div style="font-size:10px;color:#94A3B8;font-weight:500">₹${incOf(b).toLocaleString("en-IN")} with GST</div></td></tr>`).join("")}
       </table></div></div>`; }).join("")||`<div class="card" style="text-align:center;color:#94A3B8;padding:30px">No converted orders match.</div>`;
 }
 
@@ -6431,8 +6432,13 @@ async function thLoad(force){ if(!force&&thData&&Date.now()-thLoaded<20000) retu
   const j=await sPost({action:"thRead"}); if(j&&j.items){ thData=j.items; thLoaded=Date.now(); } else throw new Error((j&&j.error)||"Could not load THOT products");
   return thData; }
 function thNet(x){ return qNum(x.list)*qNum(x.pct)/100/1.18; }
-function thCostingOf(x){ return x.costingId?quotes.find(q=>String(q.id)===String(x.costingId)):null; }
-function thCost(x){ const q=thCostingOf(x); if(q&&q.v===3){ const c=r3Calc(q); if(c.card&&c.full>0) return Math.round(c.full/qbPieces(q)); } return qNum(x.cost); }
+// 15 Dec 2026: a THOT product can point at one line of a multi-item costing: costingId "Q…#n" (n = line number from 1).
+function thLink(x){ const m=String((x&&x.costingId)||"").match(/^([^#]+)(?:#(\d+))?$/); return m?{id:m[1],line:m[2]?Number(m[2]):0}:{id:"",line:0}; }
+function thCostingOf(x){ const k=thLink(x); return k.id?quotes.find(q=>String(q.id)===k.id):null; }
+function thCost(x){ const q=thCostingOf(x), k=thLink(x); if(q&&q.v===3){ const c=r3Calc(q);
+    if(k.line){ const ci=c.items[k.line-1]; if(c.card&&ci&&ci.full>0) return Math.round(ci.full); }
+    else if(c.card&&c.full>0) return Math.round(c.full/qbPieces(q)); }
+  return qNum(x.cost); }
 function thPriceFor(cost,pct,m){ return cost&&pct?Math.round(cost/(1-m/100)*1.18/(pct/100)/100)*100:0; }
 function renderThot(){
   const el=$("thot-body"); if(!el) return;
@@ -6507,11 +6513,17 @@ function thNewCosting(sku){ const x=(thData||[]).find(y=>String(y.sku)===String(
     if(w) (q.items[0].parts||[]).forEach(p=>{ p.wood=w; }); }
   x.costingId=q.id; qSave(); renderCosting();
   thPush(x); }
-function thOpenCosting(sku){ const x=(thData||[]).find(y=>String(y.sku)===String(sku)); if(!x) return; switchTab("costing"); qOpen(x.costingId); }
+function thOpenCosting(sku){ const x=(thData||[]).find(y=>String(y.sku)===String(sku)); if(!x) return; switchTab("costing"); qOpen(thLink(x).id); }
 function thPush(x){ clearTimeout(thSyncT[x.sku]); thSyncT[x.sku]=setTimeout(()=>{ const it=Object.assign({},x); it.cost=thCost(x)||""; it.by=getMe()||it.by||"";
   sPost({action:"thSave",item:it}).then(j=>{ if(j&&j.saved){ x.cost=it.cost; } }).catch(e=>console.error(e)); },1500); }
 // called whenever a costing is saved: keep the linked THOT product's cost up to date
-function thSync(q){ if(!q||!q.thot||!q.thot.sku||q.thot.auto) return; const go=x=>{ if(x){ x.costingId=q.id; thPush(x); } };
+function thSync(q){ if(!q) return;
+  // products linked to a line of this costing: write each line's cost to its own SKU, only where it changed
+  const lines=d=>(d||[]).filter(x=>{ const k=thLink(x); return k.line&&k.id===String(q.id); }).forEach(x=>{ const c=thCost(x); if(c&&c!==qNum(x.cost)) thPush(x); });
+  if(thData) lines(thData); else thLoad().then(lines).catch(()=>{});
+  if(!q.thot||!q.thot.sku||q.thot.auto) return;
+  // whole-costing link; never take over a product that is linked to a line of another costing
+  const go=x=>{ if(x&&!thLink(x).line){ x.costingId=q.id; thPush(x); } };
   if(thData) go(thData.find(y=>String(y.sku)===String(q.thot.sku))); else thLoad().then(d=>go(d.find(y=>String(y.sku)===String(q.thot.sku)))).catch(()=>{}); }
 // THOT block on a costing (2 Dec 2026). A costing is linked to a THOT product by "Cost it" on the THOT tab, or
 // automatically when the product picked (or the costing name) matches a THOT listing. Everyone sees that it is a
