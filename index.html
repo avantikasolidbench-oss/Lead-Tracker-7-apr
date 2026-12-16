@@ -444,6 +444,7 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
   <div class="tabs">
     <button class="tab active" onclick="switchTab('leads')" id="tab-leads">📋 Leads</button>
     <button class="tab hidden" onclick="switchTab('updates')" id="tab-updates">💬 Updates</button>
+    <button class="tab" onclick="switchTab('calls')" id="tab-calls">📞 My calls</button>
     <button class="tab" onclick="switchTab('won')" id="tab-won">✅ Converted</button>
     <button class="tab hidden" onclick="switchTab('lost')" id="tab-lost">❌ Lost</button>
     <button class="tab" onclick="switchTab('costing')" id="tab-costing">🪵 Costing</button>
@@ -659,6 +660,19 @@ td{padding:7px 8px;border-bottom:1px solid #F8FAFC;font-size:13px}
 
 <!-- WON PANE -->
 <!-- UPDATES PANE (23 Nov 2026): progress updates across all leads -->
+<!-- MY CALLS (16 Dec 2026): who each team member should contact today; recomputed every time it is shown -->
+<div id="pane-calls" class="hidden">
+  <div class="content" style="max-width:980px">
+    <div style="margin-bottom:12px;display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:10px">
+      <div><h2 style="font-size:18px;font-weight:800;color:#1A1A2E;font-family:Georgia,serif">📞 My calls</h2>
+        <p style="font-size:12px;color:#94A3B8;margin-top:2px;max-width:620px">Leads to contact today. A lead drops off as soon as you post an update on it (it comes back 3 days later if there is still no reply) or set its follow-up date ahead. Avantika's own leads are not on this list.</p></div>
+      <select class="inp" id="calls-person" style="width:160px" onchange="renderCalls()"></select>
+    </div>
+    <div id="calls-stats" style="font-size:12px;color:#64748B;margin-bottom:8px"></div>
+    <div id="calls-list"></div>
+  </div>
+</div>
+
 <div id="pane-updates" class="hidden">
   <div class="content" style="max-width:860px">
     <div style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
@@ -1109,7 +1123,7 @@ function populateSels(){
 
 // ── TAB / VIEW ROUTING ────────────────────────────────────────
 function switchTab(tab){
-  ["leads","updates","won","lost","costing","quotebook","thot","analytics","invoice"].forEach(t=>{
+  ["leads","calls","updates","won","lost","costing","quotebook","thot","analytics","invoice"].forEach(t=>{
     const tabBtn=$("tab-"+t); if(tabBtn) tabBtn.classList.toggle("active",t===tab);
     const pane=$("pane-"+t); if(pane) pane.classList.toggle("hidden",t!==tab);
   });
@@ -1117,6 +1131,7 @@ function switchTab(tab){
   if(tab==="leads")renderAll();
   if(tab==="won")renderWon();
   if(tab==="updates")renderUpdatesTab();
+  if(tab==="calls")renderCalls();
   if(tab==="lost")renderLost();
   if(tab==="costing")renderCosting();
   if(tab==="analytics")renderAnalytics();
@@ -3507,6 +3522,45 @@ function renderUpdatesTab(){
   try{ localStorage.setItem("lt-upd-seen",new Date().toISOString()); }catch(e){}
   const t=$("tab-updates"); if(t) t.textContent="💬 Updates";
 }
+
+// ── MY CALLS (16 Dec 2026, Avantika) ──────────────────────────────
+// Each team member's call list, worked out from the leads as they are now:
+//  whose lead: Next Step Owner, else Lead Owner, else whoever of the team last posted on it,
+//  else (untouched old enquiries) split by lead number: odd → Sneha, even → Aakanksha.
+//  due: the latest of the follow-up date, any "Try again after <date>" in the updates,
+//  and the last update + 3 days. Shown when due is today or earlier, or never contacted.
+const CALL_TEAM=["Sneha","Aakanksha"];
+function callsWho(l){ const o=String(l.nextStepOwner||"").trim()||String(l.owner||"").trim(); if(o) return o;
+  const us=leadUpdates(l); for(let i=us.length-1;i>=0;i--){ if(CALL_TEAM.includes(us[i].by)) return us[i].by; }
+  const n=parseInt(l.id,10); return isNaN(n)?"":(n%2?"Sneha":"Aakanksha"); }
+function callsDay(v){ const s=String(v||"").trim(); if(!s) return ""; const m=s.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return m[1]+"-"+m[2]+"-"+m[3];
+  const d=new Date(s); if(isNaN(d)) return ""; return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function callsInfo(l){ const us=leadUpdates(l), last=us.length?us[us.length-1]:null;
+  let due=callsDay(l.followUpDate);
+  us.forEach(u=>{ const m=String(u.text||"").match(/Try again after (\d{4}-\d{2}-\d{2})/); if(m&&m[1]>due) due=m[1]; });
+  if(last&&last.at){ const d=new Date(last.at); d.setDate(d.getDate()+3); const p=callsDay(d); if(p>due) due=p; }
+  return {due,last}; }
+function callsFor(who){ const today=todayStr();
+  return leads.filter(l=>{ const st=resolveStage(l); if(st==="Won"||st==="Lost") return false;
+      if(String(l.owner||"").trim()==="Avantika") return false; return callsWho(l)===who; })
+    .map(l=>Object.assign({l},callsInfo(l))).filter(x=>!x.due||x.due<=today)
+    .sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999")||(Number(b.l.value)||0)-(Number(a.l.value)||0)); }
+function renderCalls(){ const sel=$("calls-person"); if(!sel) return;
+  if(!sel.options.length){ sel.innerHTML=CALL_TEAM.map(n=>`<option>${n}</option>`).join(""); const me=getMe(); if(CALL_TEAM.includes(me)) sel.value=me; }
+  const who=sel.value, rows=callsFor(who), today=todayStr();
+  const d=x=>x?new Date(x+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"}):"";
+  const over=rows.filter(r=>r.due&&r.due<today).length, fresh=rows.filter(r=>!r.due).length;
+  $("calls-stats").textContent=`${rows.length} to contact · ${over} overdue · ${rows.length-over-fresh} due today · ${fresh} never contacted`;
+  $("calls-list").innerHTML=rows.length?`<div class="card" style="padding:0;overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;min-width:720px">
+    <tr style="background:#F8FAFC;font-size:11px;color:#64748B;text-align:left;text-transform:uppercase;letter-spacing:.04em"><th style="padding:7px 8px">#</th><th style="padding:7px 8px">Lead</th><th style="padding:7px 8px">Phone</th><th style="padding:7px 8px">Last update</th><th style="padding:7px 8px">Next step</th><th style="padding:7px 8px">Due</th><th style="padding:7px 8px;text-align:right">Value</th></tr>
+    ${rows.map(({l,due,last})=>`<tr style="border-top:1px solid #F1F5F9;cursor:pointer" onclick="switchTab(\x27leads\x27);openDetail(\x27${esc(l.id)}\x27)">
+      <td style="padding:7px 8px;color:#94A3B8">${esc(l.id)}</td><td style="padding:7px 8px"><b>${esc(l.name||"")}</b><div style="font-size:11px;color:#94A3B8">${esc(resolveStage(l)||"")}</div></td>
+      <td style="padding:7px 8px;white-space:nowrap">${esc(l.phoneNum||"")}</td>
+      <td style="padding:7px 8px;font-size:12px;color:#475569">${last?`${d(callsDay(last.at))} · ${esc(last.by||"")}: ${esc(String(last.text||"").slice(0,90))}`:'<span style="color:#94A3B8">never contacted</span>'}</td>
+      <td style="padding:7px 8px;font-size:12px">${esc(String(l.nextStep||"").slice(0,90))}</td>
+      <td style="padding:7px 8px;white-space:nowrap;font-weight:700;color:${due&&due<today?"#C92A2A":"#1A1A2E"}">${due?d(due):"—"}</td>
+      <td style="padding:7px 8px;text-align:right;white-space:nowrap">${Number(l.value)?"₹"+Math.round(Number(l.value)).toLocaleString("en-IN"):""}</td></tr>`).join("")}
+  </table></div>`:`<div class="card" style="text-align:center;color:#94A3B8;padding:30px">Nothing due. Well done.</div>`; }
 // ════════════════════════════════════════════════════════════════
 // CONVERTED (23 Nov 2026): orders converted per month, FY so far.
 // ════════════════════════════════════════════════════════════════
@@ -5777,9 +5831,11 @@ function r3SaveQuote(now){
     sheetDataJson:JSON.stringify({v:3,kind:"quote",leadId:q.leadId,unit:q.unit||"mm",ptype:q.ptype||"new",product:q.product||null,variant:q.variant||"",qb:q.qb||{},thot:q.thot||null,rates:q.rates,items:q.items,quoted:q.quoted||{},notes:q.notes||"",costingBy:q.costingBy||"",savedAt:q.savedAt,createdAt:q.createdAt})};
   clearTimeout(_qSaveT); qbSync(q,now); thSync(q);
   const seq=(r3SaveSeq[q.id]=(r3SaveSeq[q.id]||0)+1); r3SaveSt[q.id]={state:"pending"}; r3ShowSaveState();
-  const go=()=>{ r3SaveSt[sheet.id]={state:"saving"}; r3ShowSaveState();
+  const go=async()=>{ r3SaveSt[sheet.id]={state:"saving"}; r3ShowSaveState();
+    // 16 Dec 2026: a Google Sheets cell holds 50,000 characters. Large costings store their items gzipped (itemsGz).
+    try{ if(sheet.sheetDataJson.length>R3_GZ_AT){ const d=JSON.parse(sheet.sheetDataJson); d.itemsGz=await r3Gz(d.items); delete d.items; sheet.sheetDataJson=JSON.stringify(d); } }catch(e){ console.error(e); }
     return sPost({action:"saveCosting",sheet}).then(()=>{ if(r3SaveSeq[sheet.id]===seq){ r3SaveSt[sheet.id]={state:"saved",at:new Date()}; r3ShowSaveState(); } setSS("ok","Costing saved ✓"); })
-      .catch(()=>{ r3SaveSt[sheet.id]={state:"error"}; r3ShowSaveState(); setSS("error","Costing NOT saved - press Save"); }); };
+      .catch(e=>{ const m=String((e&&e.message)||""); r3SaveSt[sheet.id]={state:"error",msg:m}; r3ShowSaveState(); setSS("error","Costing NOT saved"+(m&&!/fetch|network/i.test(m)?" ("+m.slice(0,120)+")":"")+" - press Save"); }); };
   if(now) return go(); _qSaveT=setTimeout(go,1200);
 }
 // ── SAVE STATUS + SAVE BUTTON (1 Dec 2026) ── autosave still runs; Save writes now and reads the sheet back to confirm.
@@ -5795,12 +5851,12 @@ function r3ShowSaveState(){ const q=getQ(), el=$("r3-save-ind"); if(q&&el) el.in
 async function r3SaveNow(){ const q=getQ(); if(!q||q.v!==3)return; const id=q.id, btn=$("r3-save-btn"); if(btn){ btn.disabled=true; btn.textContent="Saving…"; }
   try{ await r3SaveQuote(true);
     if(r3SaveSt[id]&&r3SaveSt[id].state==="error") throw new Error("save failed");
-    const j=await sPost({action:"readCosting"}), s=(j.sheets||[]).find(x=>String(x.id)===String(id)), cur=quotes.find(x=>x.id===id)||q;
+    const j=await sPost({action:"readCosting"}), s=(j.sheets||[]).find(x=>String(x.id)===String(id)), cur=quotes.find(x=>x.id===id)||q; if(s) await r3Inflate(s);
     const same=s&&JSON.stringify(s.items||[])===JSON.stringify(cur.items||[])&&String(s.name||"")===String(cur.name||"Untitled costing")&&JSON.stringify(s.quoted||{})===JSON.stringify(cur.quoted||{});
     if(same){ r3SaveSt[id]={state:"checked",at:new Date()}; setSS("ok","Saved to Google Sheets ✓"); }
     else if(r3SaveSt[id]&&r3SaveSt[id].state==="pending"){ /* edited again while checking: autosave will follow */ }
     else { r3SaveSt[id]={state:"error"}; setSS("error","Not in the sheet yet - press Save again"); }
-  }catch(e){ r3SaveSt[id]={state:"error"}; setSS("error","Costing NOT saved - check internet and press Save"); }
+  }catch(e){ const m=(r3SaveSt[id]&&r3SaveSt[id].msg)||String((e&&e.message)||""); r3SaveSt[id]={state:"error",msg:m}; setSS("error",m&&m!=="save failed"&&!/fetch|network/i.test(m)?"Costing NOT saved ("+m.slice(0,120)+")":"Costing NOT saved - check internet and press Save"); }
   r3ShowSaveState(); const b=$("r3-save-btn"); if(b){ b.disabled=false; b.textContent="Save"; } }
 window.addEventListener("beforeunload",e=>{ if(Object.values(r3SaveSt).some(s=>s&&/pending|saving|error/.test(s.state))){ e.preventDefault(); e.returnValue=""; } });
 // Wood size units: mm per unit. Costings without a unit are in mm.
@@ -6010,9 +6066,20 @@ function r3MarkReady(){
 }
 // 1 Dec 2026: costings used to be fetched once per session, so a colleague's edits never showed until a full reload.
 // Now: fetched when the costing list shows (at most every 20 s), when a costing is opened, and on Refresh.
+// ── Large costings (16 Dec 2026): items gzipped to base64 when the sheet cell would pass 50,000 characters ──
+const R3_GZ_AT=45000;
+async function r3Gz(obj){ const bytes=new TextEncoder().encode(JSON.stringify(obj)); const cs=new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
+  const buf=new Uint8Array(await new Response(cs).arrayBuffer()); let bin=""; for(let i=0;i<buf.length;i+=0x8000) bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000)); return btoa(bin); }
+async function r3Ungz(b64){ const bin=atob(b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  const ds=new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip")); return JSON.parse(await new Response(ds).text()); }
+async function r3Inflate(s){ if(!s) return s; let gz=s.itemsGz;
+  if(!gz&&typeof s.sheetDataJson==="string"&&s.sheetDataJson.indexOf("itemsGz")>=0){ try{ gz=JSON.parse(s.sheetDataJson).itemsGz; }catch(e){} }
+  if(gz&&!(Array.isArray(s.items)&&s.items.length)){ s.items=await r3Ungz(gz); }
+  delete s.itemsGz; return s; }
 async function r3PullCostings(force){
   if(!force&&r3Pulled&&Date.now()-r3Pulled<20000) return; r3Pulled=Date.now();
   try{ const j=await sPost({action:"readCosting"}); const onServer=new Set();
+    for(const s of (j.sheets||[])){ try{ await r3Inflate(s); }catch(e){ console.error(e); } }
     (j.sheets||[]).forEach(s=>{ if(!(s&&(s.v===2||s.v===3))) return; onServer.add(String(s.id));
       const clean=Object.assign({},s); delete clean.rows; const i=quotes.findIndex(q=>String(q.id)===String(s.id));
       if(i<0) quotes.push(clean); else if(String(s.savedAt||"")>=String(quotes[i].savedAt||"")) quotes[i]=Object.assign({},quotes[i],clean); });
